@@ -251,14 +251,70 @@ def fetch_clubelo() -> dict:
     return {"clubs": len(out)}
 
 
+# ------------------------------------------------------------- eigenes Elo
+
+def _elo_run(matches, ratings=None, k=20, home_adv=65):
+    r = dict(ratings or {})
+    hist = {}
+    for m in sorted((m for m in matches if m.get("finished") and m.get("hg") is not None), key=lambda m: m["kickoff"]):
+        h, a = m["home"], m["away"]
+        rh, ra = r.get(h, 1500.0), r.get(a, 1500.0)
+        exp_h = 1 / (1 + 10 ** ((ra - rh - home_adv) / 400))
+        res_h = 1.0 if m["hg"] > m["ag"] else 0.5 if m["hg"] == m["ag"] else 0.0
+        gd = abs(m["hg"] - m["ag"])
+        mult = 1 if gd <= 1 else 1.5 if gd == 2 else (11 + gd) / 8
+        delta = k * mult * (res_h - exp_h)
+        r[h], r[a] = rh + delta, ra - delta
+        hist.setdefault(h, []).append(round(r[h]))
+        hist.setdefault(a, []).append(round(r[a]))
+    return r, hist
+
+
+def compute_elo(season: int) -> dict:
+    """Berechnet eine eigene Elo-Teamstärke aus den Ergebnissen (keine externe Quelle nötig)."""
+    out = {}
+    for slug in LEAGUES:
+        path = DATA / slug / "matches.json"
+        if not path.exists():
+            continue
+        current = json.loads(path.read_text())["matches"]
+        seed = {}
+        if slug == "bl1":  # Vorsaisons über OpenLigaDB einrechnen, damit die Werte stabiler sind
+            for past in (season - 2, season - 1):
+                try:
+                    ms = [{"home": m["team1"]["teamName"], "away": m["team2"]["teamName"],
+                           "kickoff": m.get("matchDateTimeUTC") or m.get("matchDateTime"), "finished": m.get("matchIsFinished"),
+                           "hg": next((x["pointsTeam1"] for x in m.get("matchResults") or [] if x.get("resultTypeID") == 2), None),
+                           "ag": next((x["pointsTeam2"] for x in m.get("matchResults") or [] if x.get("resultTypeID") == 2), None)}
+                          for m in get(f"https://api.openligadb.de/getmatchdata/bl1/{past}").json()]
+                    seed, _ = _elo_run(ms, seed)
+                except Exception as e:  # noqa: BLE001
+                    print(f"[hinweis] Elo-Vorsaison {past}: {e}")
+        teams = {m["home"] for m in current} | {m["away"] for m in current}
+        start = {t: seed.get(t, 1450.0 if seed else 1500.0) for t in teams}
+        ratings, hist = _elo_run(current, start)
+        rows = []
+        for t in teams:
+            h = hist.get(t, [])
+            base = h[-6] if len(h) >= 6 else round(start[t])
+            rows.append({"team": t, "elo": round(ratings[t]), "trend": (h[-1] if h else base) - base, "hist": h[-10:]})
+        rows.sort(key=lambda r: -r["elo"])
+        out[slug] = rows
+    write("elo.json", out)
+    return {k: len(v) for k, v in out.items()}
+
+
 # ----------------------------------------------------------------------- main
 
 SOURCES = {
     "openligadb": lambda s: fetch_openligadb(s),
     "football_data": lambda s: fetch_football_data(s),
+    "elo": lambda s: compute_elo(s),
+    # Understat und ClubElo sperren Server von GitHub Actions aus, deshalb nicht im Standardlauf.
     "understat": lambda s: fetch_understat(s),
     "clubelo": lambda s: fetch_clubelo(),
 }
+DEFAULT = ["openligadb", "football_data", "elo"]
 
 
 def main(selected: list[str]) -> int:
@@ -268,8 +324,11 @@ def main(selected: list[str]) -> int:
     status["season"] = season
     status["leagues"] = {k: v["name"] for k, v in LEAGUES.items()}
     status.setdefault("sources", {})
+    for gone in ("understat", "clubelo"):
+        if gone not in (selected or DEFAULT):
+            status["sources"].pop(gone, None)
     failures = 0
-    for name in selected or SOURCES:
+    for name in selected or DEFAULT:
         started = datetime.now(timezone.utc).isoformat(timespec="seconds")
         try:
             info = SOURCES[name](season)
@@ -284,7 +343,7 @@ def main(selected: list[str]) -> int:
             traceback.print_exc()
     status["generated"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
     write("status.json", status)
-    return 1 if failures == len(selected or SOURCES) else 0
+    return 1 if failures == len(selected or DEFAULT) else 0
 
 
 if __name__ == "__main__":

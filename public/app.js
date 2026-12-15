@@ -138,7 +138,7 @@ async function viewTabelle() {
   const [table, matches, xg] = await Promise.all([
     load(`${state.league}/table.json`), load(`${state.league}/matches.json`), load(`${state.league}/xg_teams.json`),
   ]);
-  const seg = `<div class="seg">${[["gesamt", "Gesamt"], ["heim", "Heim"], ["auswaerts", "Auswärts"], ["xg", "xG-Tabelle"]]
+  const seg = `<div class="seg">${[["gesamt", "Gesamt"], ["heim", "Heim"], ["auswaerts", "Auswärts"], ...(xg?.length ? [["xg", "xG-Tabelle"]] : [])]
     .map(([k, l]) => `<button data-tmode="${k}" class="${state.tableMode === k ? "active" : ""}">${l}</button>`).join("")}</div>`;
 
   if (state.tableMode === "xg") {
@@ -270,9 +270,29 @@ async function compareSheet() {
 }
 
 // --------------------------------------------------------------- Teams
+function eloSpark(h) {
+  if (!h || h.length < 2) return "";
+  const min = Math.min(...h), max = Math.max(...h), W = 60, H = 18;
+  const pts = h.map((v, i) => `${(i / (h.length - 1)) * W},${H - ((v - min) / Math.max(1, max - min)) * H}`).join(" ");
+  return `<svg width="${W}" height="${H}" viewBox="-1 -1 ${W + 2} ${H + 2}"><polyline points="${pts}" fill="none" stroke="var(--accent)" stroke-width="1.5"/></svg>`;
+}
+
+async function viewElo() {
+  const [elo, table] = await Promise.all([load("elo.json"), load(`${state.league}/table.json`)]);
+  const rows = elo?.[state.league];
+  if (!rows?.length) return empty("Noch keine Teamstärke berechnet.");
+  const logos = Object.fromEntries((table || []).map((t) => [t.team, t.logo]));
+  return `<h2>Teamstärke (Elo)</h2>
+    <p class="muted small">Eigene Berechnung aus allen Ergebnissen: Siege gegen starke Gegner und hohe Siege zählen mehr. ${state.league === "bl1" ? "Inklusive der letzten zwei Saisons." : "Nur aktuelle Saison."} Trend: Veränderung der letzten 5 Spiele.</p>
+    <div class="tbl-wrap"><table><thead><tr><th>#</th><th>Team</th><th>Elo</th><th>Trend</th><th>Verlauf</th></tr></thead><tbody>
+    ${rows.map((r, i) => `<tr><td>${i + 1}</td><td class="team-cell"><div class="row">${img(logos[r.team])}<span class="ellipsis">${esc(r.team)}</span></div></td>
+      <td><b>${r.elo}</b></td><td class="${r.trend > 0 ? "pos" : r.trend < 0 ? "neg" : ""}">${r.trend > 0 ? "+" : ""}${r.trend}</td><td>${eloSpark(r.hist)}</td></tr>`).join("")}
+    </tbody></table></div>`;
+}
+
 async function viewTeams() {
   const xg = await load(`${state.league}/xg_teams.json`);
-  if (!xg?.length) return empty("xG-Daten fehlen noch.");
+  if (!xg?.length) return viewElo();
   const rows = [...xg].sort((a, b) => (b.xg - b.xga) / b.p - (a.xg - a.xga) / a.p).map((t) => {
     const d = (t.xg - t.xga) / t.p;
     return `<tr data-team="${esc(t.team)}"><td class="team-cell ellipsis">${esc(t.team)}</td>
@@ -308,18 +328,13 @@ async function teamSheet(name) {
 
 // --------------------------------------------------------------- Mehr
 async function viewMehr() {
-  const [elo, status] = await Promise.all([load("elo.json"), load("status.json")]);
-  const lg = league();
-  const eloRows = (elo || []).filter((r) => r.country === lg.elo && r.level === 1).map((r, i) => `<tr><td>${i + 1}</td><td class="team-cell">${esc(r.club)}</td><td><b>${r.elo}</b></td><td class="muted">${esc(r.rank)}</td></tr>`).join("");
+  const status = await load("status.json");
   const src = Object.entries(status?.sources || {}).map(([k, v]) => `<div class="row small" style="margin:4px 0"><span>${v.ok ? "🟢" : "🔴"}</span><span class="grow">${esc(k)}</span>
       <span class="muted">${v.ok ? new Date(v.updated).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" }) : esc(v.error || "Fehler")}</span></div>`).join("");
-  return `<h2>Elo-Stärke ${esc(lg.name)}</h2>
-    <p class="muted small">Teamstärke nach ClubElo. Die letzte Spalte ist der Rang in Europa.</p>
-    ${eloRows ? `<div class="tbl-wrap"><table><thead><tr><th>#</th><th>Club</th><th>Elo</th><th>Europa</th></tr></thead><tbody>${eloRows}</tbody></table></div>` : `<div class="card muted">Noch keine Elo-Daten.</div>`}
-    <h2>Datenstand</h2><div class="card">${src || `<span class="muted">Noch keine Daten geladen.</span>`}</div>
+  return `<h2>Datenstand</h2><div class="card">${src || `<span class="muted">Noch keine Daten geladen.</span>`}</div>
     <h2>Als App installieren</h2>
     <div class="card small">iPhone: In Safari auf Teilen tippen, dann „Zum Home-Bildschirm“.<br>Android: In Chrome im Menü „App installieren“ wählen.</div>
-    <p class="muted small" style="text-align:center">Daten: OpenLigaDB, football-data.org, Understat, ClubElo</p>`;
+    <p class="muted small" style="text-align:center">Daten: OpenLigaDB, football-data.org</p>`;
 }
 
 const empty = (t) => `<div class="empty">${esc(t)}</div>`;

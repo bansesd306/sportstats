@@ -35,7 +35,7 @@ jobs:
           FOOTBALL_DATA_KEY: ${{ secrets.FOOTBALL_DATA_KEY }}
         run: |
           if [ "${{ github.event.schedule }}" = "*/15 14-22 * * 5,6,0" ]; then
-            python scripts/fetch_data.py openligadb
+            python scripts/fetch_data.py openligadb elo
           else
             python scripts/fetch_data.py ${{ github.event.inputs.sources }}
           fi
