@@ -181,6 +181,7 @@ def _understat_league(us_name: str, season: int) -> tuple[dict, list]:
         _US_SESSION = requests.Session()
         _US_SESSION.headers.update(UA)
         _US_SESSION.get("https://understat.com", timeout=TIMEOUT)  # setzt nötige Cookies
+    r = None
     try:
         r = _US_SESSION.get(f"https://understat.com/getLeagueData/{us_name}/{season}", timeout=TIMEOUT,
                             headers={"X-Requested-With": "XMLHttpRequest",
@@ -189,8 +190,11 @@ def _understat_league(us_name: str, season: int) -> tuple[dict, list]:
         d = r.json()
         return d["teams"], d["players"]
     except Exception:
-        html = _US_SESSION.get(f"https://understat.com/league/{us_name}/{season}", timeout=TIMEOUT).text
-        v = _understat_vars(html)
+        page = _US_SESSION.get(f"https://understat.com/league/{us_name}/{season}", timeout=TIMEOUT)
+        v = _understat_vars(page.text)
+        if "teamsData" not in v:
+            api_info = f"API {r.status_code} {r.headers.get('content-type')} {r.text[:150]!r}" if r is not None else "API ohne Antwort"
+            raise RuntimeError(f"Understat-Format unbekannt. {api_info} | Seite {page.status_code} {page.text[:200]!r}")
         return v["teamsData"], v["playersData"]
 
 
