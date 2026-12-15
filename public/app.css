@@ -102,3 +102,6 @@ input[type=search] { flex: 1; min-width: 140px; }
 .stat-grid b { display: block; font-size: 18px; }
 .empty { text-align: center; color: var(--muted); padding: 40px 10px; }
 .spark { width: 100%; height: 90px; }
+td, th { white-space: nowrap; }
+th:nth-child(2) { text-align: left; }
+@media (max-width: 440px) { .hide-narrow { display: none; } .form i { width: 12px; height: 12px; font-size: 8px; } th, td { padding: 7px 3px; } }

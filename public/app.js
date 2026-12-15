@@ -18,7 +18,7 @@ const RADAR_METRICS = ["goals", "npxg", "xa", "assists", "shots", "kp", "xgchain
 
 const state = {
   league: localStorage.getItem("league") || "bl1",
-  tab: localStorage.getItem("tab") || "spiele",
+  tab: (location.hash.slice(1) in { spiele: 1, tabelle: 1, spieler: 1, teams: 1, mehr: 1 } ? location.hash.slice(1) : null) || localStorage.getItem("tab") || "spiele",
   md: null, tableMode: "gesamt",
   pMetric: "xg", pPer90: false, pMinMin: 270, pTeam: "", pSearch: "", picks: [],
 };
@@ -162,9 +162,9 @@ async function viewTabelle() {
   const n = rows.length;
   const body = rows.map((r) => `<tr class="${state.tableMode === "gesamt" ? zoneClass(r.pos, n) : ""}">
       <td>${r.pos}</td><td class="team-cell"><div class="row">${img(r.logo)}<span class="ellipsis">${esc(r.short || r.team)}</span></div></td>
-      <td>${r.p}</td><td>${r.w}-${r.d}-${r.l}</td><td>${r.gf}:${r.ga}</td><td class="${r.gd > 0 ? "pos" : r.gd < 0 ? "neg" : ""}">${r.gd > 0 ? "+" : ""}${r.gd}</td>
+      <td>${r.p}</td><td class="hide-narrow">${r.w}-${r.d}-${r.l}</td><td>${r.gf}:${r.ga}</td><td class="${r.gd > 0 ? "pos" : r.gd < 0 ? "neg" : ""}">${r.gd > 0 ? "+" : ""}${r.gd}</td>
       <td><b>${r.pts}</b></td><td>${formHtml(r.res)}</td></tr>`).join("");
-  return seg + `<div class="tbl-wrap"><table><thead><tr><th>#</th><th>Team</th><th>Sp</th><th>S-U-N</th><th>Tore</th><th>Diff</th><th>Pkt</th><th>Form</th></tr></thead><tbody>${body}</tbody></table></div>
+  return seg + `<div class="tbl-wrap"><table><thead><tr><th>#</th><th>Team</th><th>Sp</th><th class="hide-narrow">S-U-N</th><th>Tore</th><th>Diff</th><th>Pkt</th><th>Form</th></tr></thead><tbody>${body}</tbody></table></div>
     ${state.tableMode === "gesamt" ? `<p class="muted small">Blau: Champions League · Orange: Europapokal · Gelb: Relegation · Rot: Abstieg</p>` : ""}`;
 }
 
