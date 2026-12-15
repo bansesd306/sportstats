@@ -171,15 +171,25 @@ def _understat_vars(html: str) -> dict:
     return out
 
 
+_US_SESSION: requests.Session | None = None
+
+
 def _understat_league(us_name: str, season: int) -> tuple[dict, list]:
     """Gibt (teams, players) zurück. Probiert erst den JSON-Endpunkt, dann die HTML-Seite."""
+    global _US_SESSION
+    if _US_SESSION is None:
+        _US_SESSION = requests.Session()
+        _US_SESSION.headers.update(UA)
+        _US_SESSION.get("https://understat.com", timeout=TIMEOUT)  # setzt nötige Cookies
     try:
-        r = get(f"https://understat.com/getLeagueData/{us_name}/{season}",
-                headers={"X-Requested-With": "XMLHttpRequest", "Referer": f"https://understat.com/league/{us_name}/{season}"})
+        r = _US_SESSION.get(f"https://understat.com/getLeagueData/{us_name}/{season}", timeout=TIMEOUT,
+                            headers={"X-Requested-With": "XMLHttpRequest",
+                                     "Referer": f"https://understat.com/league/{us_name}/{season}"})
+        r.raise_for_status()
         d = r.json()
         return d["teams"], d["players"]
     except Exception:
-        html = get(f"https://understat.com/league/{us_name}/{season}").text
+        html = _US_SESSION.get(f"https://understat.com/league/{us_name}/{season}", timeout=TIMEOUT).text
         v = _understat_vars(html)
         return v["teamsData"], v["playersData"]
 
@@ -223,7 +233,11 @@ def fetch_understat(season: int) -> dict:
 # -------------------------------------------------------------------- ClubElo
 
 def fetch_clubelo() -> dict:
-    text = get(f"http://api.clubelo.com/{date.today().isoformat()}").text
+    day = date.today().isoformat()
+    try:
+        text = get(f"https://api.clubelo.com/{day}").text
+    except requests.RequestException:
+        text = get(f"http://api.clubelo.com/{day}").text
     rows = list(csv.DictReader(io.StringIO(text)))
     wanted = {lg["elo"] for lg in LEAGUES.values()}
     out = [{"rank": r["Rank"], "club": r["Club"], "country": r["Country"], "level": int(r["Level"]),
