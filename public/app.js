@@ -1,0 +1,390 @@
+"use strict";
+
+const LEAGUES = [
+  { id: "bl1", name: "Bundesliga", elo: "GER", zones: { cl: 4, el: 5, ecl: 6, playoff: 16, rel: 17 } },
+  { id: "pl", name: "Premier League", elo: "ENG", zones: { cl: 4, el: 5, ecl: 6, rel: 18 } },
+  { id: "laliga", name: "La Liga", elo: "ESP", zones: { cl: 4, el: 5, ecl: 6, rel: 18 } },
+  { id: "seriea", name: "Serie A", elo: "ITA", zones: { cl: 4, el: 5, ecl: 6, rel: 18 } },
+  { id: "ligue1", name: "Ligue 1", elo: "FRA", zones: { cl: 3, el: 4, ecl: 5, playoff: 16, rel: 17 } },
+];
+
+const PLAYER_METRICS = [
+  { k: "goals", l: "Tore" }, { k: "assists", l: "Vorlagen" }, { k: "ga", l: "Tore + Vorl." },
+  { k: "xg", l: "xG" }, { k: "npxg", l: "npxG" }, { k: "xa", l: "xA" },
+  { k: "gmxg", l: "Tore − xG", noP90: true }, { k: "shots", l: "Schüsse" }, { k: "kp", l: "Key Passes" },
+  { k: "xgchain", l: "xGChain" }, { k: "xgbuildup", l: "xGBuildup" }, { k: "min", l: "Minuten", noP90: true },
+];
+const RADAR_METRICS = ["goals", "npxg", "xa", "assists", "shots", "kp", "xgchain", "xgbuildup"];
+
+const state = {
+  league: localStorage.getItem("league") || "bl1",
+  tab: localStorage.getItem("tab") || "spiele",
+  md: null, tableMode: "gesamt",
+  pMetric: "xg", pPer90: false, pMinMin: 270, pTeam: "", pSearch: "", picks: [],
+};
+const cache = {};
+
+// ------------------------------------------------------------------ helpers
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fmt = (n, d = 2) => (n == null || isNaN(n) ? "–" : Number(n).toFixed(d).replace(/\.?0+$/, (m) => (d ? m.replace(/0+$/, "").replace(/\.$/, "") : m)));
+const fix = (n, d = 2) => (n == null || isNaN(n) ? "–" : Number(n).toFixed(d));
+const img = (src) => (src ? `<img class="logo" loading="lazy" src="${esc(src)}" alt="">` : "");
+const league = () => LEAGUES.find((l) => l.id === state.league) || LEAGUES[0];
+
+async function load(path) {
+  if (cache[path]) return cache[path];
+  try {
+    const r = await fetch(`data/${path}`, { cache: "no-cache" });
+    if (!r.ok) throw new Error(r.status);
+    return (cache[path] = await r.json());
+  } catch {
+    return null;
+  }
+}
+
+function dateLabel(iso) {
+  const d = new Date(iso);
+  return d.toLocaleDateString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit" }) +
+    " · " + d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+}
+
+function isLive(m) {
+  if (m.finished) return false;
+  const t = new Date(m.kickoff).getTime(), now = Date.now();
+  return now >= t && now - t < 2.2 * 3600e3;
+}
+
+function openSheet(html) {
+  $("#sheet-inner").innerHTML = `<button class="sheet-close" data-close>×</button>` + html;
+  $("#sheet").classList.remove("hidden");
+}
+function closeSheet() { $("#sheet").classList.add("hidden"); }
+
+// Tabelle aus Spielen berechnen (für Heim/Auswärts und Formkurve)
+function tableFromMatches(matches, side) {
+  const t = {};
+  const row = (name, logo) => (t[name] ||= { team: name, logo, p: 0, w: 0, d: 0, l: 0, gf: 0, ga: 0, pts: 0, res: [] });
+  for (const m of matches.filter((m) => m.finished && m.hg != null).sort((a, b) => a.kickoff.localeCompare(b.kickoff))) {
+    for (const [name, logo, gf, ga, isHome] of [[m.home, m.homeLogo, m.hg, m.ag, true], [m.away, m.awayLogo, m.ag, m.hg, false]]) {
+      if (side === "home" && !isHome) continue;
+      if (side === "away" && isHome) continue;
+      const r = row(name, logo);
+      r.p++; r.gf += gf; r.ga += ga;
+      const res = gf > ga ? "W" : gf === ga ? "D" : "L";
+      r[res === "W" ? "w" : res === "D" ? "d" : "l"]++;
+      r.pts += res === "W" ? 3 : res === "D" ? 1 : 0;
+      r.res.push(res);
+    }
+  }
+  return Object.values(t)
+    .map((r) => ({ ...r, gd: r.gf - r.ga }))
+    .sort((a, b) => b.pts - a.pts || b.gd - a.gd || b.gf - a.gf)
+    .map((r, i) => ({ ...r, pos: i + 1 }));
+}
+
+const formHtml = (res) => `<span class="form">${(res || []).slice(-5).map((r) => `<i class="${r}">${{ W: "S", D: "U", L: "N" }[r]}</i>`).join("")}</span>`;
+
+function zoneClass(pos, n) {
+  const z = league().zones;
+  if (pos <= z.cl) return "zone-cl";
+  if (pos <= z.ecl) return "zone-el";
+  if (z.playoff && pos === z.playoff) return "zone-pl";
+  if (pos >= z.rel && pos <= n) return "zone-rel";
+  return "";
+}
+
+// --------------------------------------------------------------- Spiele
+async function viewSpiele() {
+  const data = await load(`${state.league}/matches.json`);
+  if (!data?.matches?.length) return empty("Noch keine Spieldaten für diese Liga.");
+  const mds = [...new Set(data.matches.map((m) => m.md).filter(Boolean))].sort((a, b) => a - b);
+  if (state.md == null || !mds.includes(state.md)) {
+    // aktueller Spieltag: erster mit nicht beendetem Spiel, sonst der letzte
+    const next = data.matches.filter((m) => !m.finished).sort((a, b) => a.kickoff.localeCompare(b.kickoff))[0];
+    state.md = data.currentMatchday && mds.includes(data.currentMatchday) ? data.currentMatchday : next?.md ?? mds.at(-1);
+  }
+  const list = data.matches.filter((m) => m.md === state.md).sort((a, b) => a.kickoff.localeCompare(b.kickoff));
+  let lastDay = "";
+  const cards = list.map((m) => {
+    const day = new Date(m.kickoff).toLocaleDateString("de-DE", { weekday: "long", day: "2-digit", month: "long" });
+    const head = day !== lastDay ? `<div class="muted small" style="margin:10px 2px 4px">${esc(day)}</div>` : "";
+    lastDay = day;
+    const live = isLive(m);
+    const score = m.hg != null
+      ? `<div class="score ${live ? "live" : ""}">${m.hg}:${m.ag}</div>`
+      : `<div class="time">${new Date(m.kickoff).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}</div>`;
+    const goals = (m.goals || []).map((g) => `${g.min ?? "?"}' ${esc(g.name)} (${esc(g.score)})${g.pen ? " Elfm." : ""}${g.og ? " ET" : ""}`).join("<br>");
+    return `${head}<div class="card match" data-toggle>
+      <div class="row">
+        <div class="grow team ellipsis">${img(m.homeLogo)}<span class="ellipsis">${esc(m.homeShort || m.home)}</span></div>
+        ${score}
+        <div class="grow team away ellipsis"><span class="ellipsis">${esc(m.awayShort || m.away)}</span>${img(m.awayLogo)}</div>
+      </div>
+      ${live ? `<div class="small" style="text-align:center;color:var(--accent)">● Live</div>` : ""}
+      ${goals ? `<div class="goals">${goals}</div>` : ""}
+    </div>`;
+  }).join("");
+  return `<div class="md-nav">
+      <button data-md="-1" aria-label="Vorheriger Spieltag">‹</button>
+      <b>${state.md}. Spieltag</b>
+      <button data-md="1" aria-label="Nächster Spieltag">›</button>
+    </div>${cards}
+    ${state.league === "bl1" ? `<p class="muted small" style="text-align:center">Tippe auf ein Spiel für die Torschützen.</p>` : ""}`;
+}
+
+// --------------------------------------------------------------- Tabelle
+async function viewTabelle() {
+  const [table, matches, xg] = await Promise.all([
+    load(`${state.league}/table.json`), load(`${state.league}/matches.json`), load(`${state.league}/xg_teams.json`),
+  ]);
+  const seg = `<div class="seg">${[["gesamt", "Gesamt"], ["heim", "Heim"], ["auswaerts", "Auswärts"], ["xg", "xG-Tabelle"]]
+    .map(([k, l]) => `<button data-tmode="${k}" class="${state.tableMode === k ? "active" : ""}">${l}</button>`).join("")}</div>`;
+
+  if (state.tableMode === "xg") {
+    if (!xg?.length) return seg + empty("xG-Daten fehlen noch.");
+    const rows = xg.map((r, i) => {
+      const diff = r.pts - r.xpts;
+      return `<tr data-team="${esc(r.team)}"><td>${i + 1}</td><td class="team-cell ellipsis">${esc(r.team)}</td>
+        <td>${r.p}</td><td>${fix(r.xg, 1)}</td><td>${fix(r.xga, 1)}</td><td><b>${fix(r.xpts, 1)}</b></td><td>${r.pts}</td>
+        <td class="${diff >= 0 ? "pos" : "neg"}">${diff >= 0 ? "+" : ""}${fix(diff, 1)}</td></tr>`;
+    }).join("");
+    return seg + `<p class="muted small">Sortiert nach erwarteten Punkten (xPts). „±“ zeigt, wie viel Glück (+) oder Pech (−) ein Team bisher hatte.</p>
+      <div class="tbl-wrap"><table><thead><tr><th>#</th><th>Team</th><th>Sp</th><th>xG</th><th>xGA</th><th>xPts</th><th>Pkt</th><th>±</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  }
+
+  const ms = matches?.matches || [];
+  const formMap = Object.fromEntries(tableFromMatches(ms).map((r) => [r.team, r.res]));
+  let rows;
+  if (state.tableMode === "gesamt" && table?.length) rows = table.map((r) => ({ ...r, res: formMap[r.team] }));
+  else rows = tableFromMatches(ms, state.tableMode === "heim" ? "home" : state.tableMode === "auswaerts" ? "away" : null);
+  if (!rows.length) return seg + empty("Noch keine Tabelle verfügbar.");
+  const n = rows.length;
+  const body = rows.map((r) => `<tr class="${state.tableMode === "gesamt" ? zoneClass(r.pos, n) : ""}">
+      <td>${r.pos}</td><td class="team-cell"><div class="row">${img(r.logo)}<span class="ellipsis">${esc(r.short || r.team)}</span></div></td>
+      <td>${r.p}</td><td>${r.w}-${r.d}-${r.l}</td><td>${r.gf}:${r.ga}</td><td class="${r.gd > 0 ? "pos" : r.gd < 0 ? "neg" : ""}">${r.gd > 0 ? "+" : ""}${r.gd}</td>
+      <td><b>${r.pts}</b></td><td>${formHtml(r.res)}</td></tr>`).join("");
+  return seg + `<div class="tbl-wrap"><table><thead><tr><th>#</th><th>Team</th><th>Sp</th><th>S-U-N</th><th>Tore</th><th>Diff</th><th>Pkt</th><th>Form</th></tr></thead><tbody>${body}</tbody></table></div>
+    ${state.tableMode === "gesamt" ? `<p class="muted small">Blau: Champions League · Orange: Europapokal · Gelb: Relegation · Rot: Abstieg</p>` : ""}`;
+}
+
+// --------------------------------------------------------------- Spieler
+function enrich(p) {
+  const p90 = p.min > 0 ? 90 / p.min : 0;
+  return { ...p, ga: p.goals + p.assists, gmxg: +(p.goals - p.xg).toFixed(2), p90 };
+}
+const val = (p, k, per90) => {
+  const m = PLAYER_METRICS.find((x) => x.k === k);
+  return per90 && !m?.noP90 ? p[k] * p.p90 : p[k];
+};
+
+function percentile(arr, v) {
+  if (!arr.length) return 0;
+  let below = 0;
+  for (const x of arr) if (x < v) below++;
+  return Math.round((below / arr.length) * 100);
+}
+
+async function viewSpieler() {
+  const raw = await load(`${state.league}/xg_players.json`);
+  if (!raw?.length) {
+    const sc = (await load(`${state.league}/scorers_fd.json`)) || (await load(`${state.league}/scorers.json`));
+    if (!sc?.length) return empty("Noch keine Spielerdaten.");
+    return `<h2>Torjäger</h2><div class="tbl-wrap"><table><thead><tr><th>Spieler</th><th>Tore</th><th>Vorl.</th></tr></thead><tbody>
+      ${sc.map((s) => `<tr><td>${esc(s.name)} <span class="muted small">${esc(s.team || "")}</span></td><td><b>${s.goals}</b></td><td>${s.assists ?? "–"}</td></tr>`).join("")}</tbody></table></div>`;
+  }
+  const players = raw.map(enrich);
+  const teams = [...new Set(players.map((p) => p.team))].sort();
+  const q = state.pSearch.toLowerCase();
+  const list = players
+    .filter((p) => p.min >= state.pMinMin && (!state.pTeam || p.team.includes(state.pTeam)) && (!q || p.name.toLowerCase().includes(q)))
+    .sort((a, b) => val(b, state.pMetric, state.pPer90) - val(a, state.pMetric, state.pPer90))
+    .slice(0, 150);
+  const m = PLAYER_METRICS.find((x) => x.k === state.pMetric);
+  const rows = list.map((p, i) => `<tr data-player="${esc(p.id)}">
+      <td><div class="row"><span class="pick ${state.picks.includes(p.id) ? "on" : ""}" data-pick="${esc(p.id)}"></span>
+        <div class="grow"><div class="ellipsis">${i + 1}. ${esc(p.name)}</div><div class="muted small ellipsis">${esc(p.team)} · ${p.min}′</div></div></div></td>
+      <td><b>${fix(val(p, state.pMetric, state.pPer90), state.pPer90 || ["xg", "npxg", "xa", "xgchain", "xgbuildup", "gmxg"].includes(state.pMetric) ? 2 : 0)}</b></td>
+    </tr>`).join("");
+  return `<div class="controls">
+      <select data-pmetric>${PLAYER_METRICS.map((x) => `<option value="${x.k}" ${x.k === state.pMetric ? "selected" : ""}>${x.l}</option>`).join("")}</select>
+      <select data-pteam><option value="">Alle Teams</option>${teams.map((t) => `<option ${t === state.pTeam ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>
+      <select data-pmin>${[0, 270, 450, 900].map((v) => `<option value="${v}" ${v === state.pMinMin ? "selected" : ""}>ab ${v}′</option>`).join("")}</select>
+      <input type="search" placeholder="Spieler suchen" value="${esc(state.pSearch)}" data-psearch>
+    </div>
+    <div class="seg"><button data-p90="0" class="${!state.pPer90 ? "active" : ""}">Gesamt</button><button data-p90="1" class="${state.pPer90 ? "active" : ""}">Pro 90 Min.</button></div>
+    <p class="muted small">Tippe auf einen Spieler für Details, auf den Kreis, um zwei Spieler zu vergleichen.</p>
+    <div class="tbl-wrap"><table><thead><tr><th>Spieler</th><th>${esc(m?.l)}${state.pPer90 && !m?.noP90 ? "/90" : ""}</th></tr></thead><tbody>${rows || `<tr><td colspan=2 class="muted">Keine Treffer</td></tr>`}</tbody></table></div>
+    ${state.picks.length === 2 ? `<button class="fab" data-compare>Vergleichen</button>` : state.picks.length === 1 ? `<button class="fab" style="opacity:.6">1 von 2 gewählt</button>` : ""}`;
+}
+
+function poolFor(players) {
+  return players.filter((p) => p.min >= 450 && !String(p.pos).includes("GK"));
+}
+
+async function playerSheet(id) {
+  const players = ((await load(`${state.league}/xg_players.json`)) || []).map(enrich);
+  const p = players.find((x) => x.id === id);
+  if (!p) return;
+  const pool = poolFor(players);
+  const bars = RADAR_METRICS.map((k) => {
+    const label = PLAYER_METRICS.find((m) => m.k === k).l;
+    const pct = percentile(pool.map((x) => x[k] * x.p90), p[k] * p.p90);
+    return `<div style="margin:8px 0"><div class="row small"><span class="grow">${label} /90</span><b>${fix(p[k] * p.p90, 2)}</b><span class="muted" style="width:52px;text-align:right">${pct}. Pz.</span></div>
+      <div class="bar"><div style="width:${pct}%;background:${pct >= 80 ? "var(--accent)" : pct >= 50 ? "var(--accent2)" : pct >= 25 ? "var(--draw)" : "var(--loss)"}"></div></div></div>`;
+  }).join("");
+  openSheet(`<h2 style="margin-top:0">${esc(p.name)}</h2><div class="muted small">${esc(p.team)} · Position ${esc(p.pos)} · ${p.games} Spiele · ${p.min} Min.</div>
+    <div class="stat-grid" style="margin:12px 0">
+      ${[["Tore", p.goals], ["Vorlagen", p.assists], ["xG", fix(p.xg, 1)], ["xA", fix(p.xa, 1)], ["Schüsse", p.shots], ["Key Passes", p.kp],
+        ["npxG", fix(p.npxg, 1)], ["Tore − xG", (p.gmxg > 0 ? "+" : "") + fix(p.gmxg, 1)], ["Karten", `${p.yc}/${p.rc}`]]
+        .map(([l, v]) => `<div class="card"><b>${v}</b><span class="muted small">${l}</span></div>`).join("")}
+    </div>
+    <h2>Perzentile in der Liga</h2>
+    <p class="muted small">Verglichen mit allen Feldspielern ab 450 Minuten, pro 90 Minuten. 90. Pz. heißt: besser als 90 % der Liga.</p>
+    ${p.min < 450 ? `<p class="small" style="color:var(--draw)">Achtung: wenig Einsatzzeit, die Werte schwanken stark.</p>` : ""}
+    ${bars}`);
+}
+
+async function compareSheet() {
+  const players = ((await load(`${state.league}/xg_players.json`)) || []).map(enrich);
+  const [a, b] = state.picks.map((id) => players.find((p) => p.id === id));
+  if (!a || !b) return;
+  const pool = poolFor(players);
+  const rows = ["goals", "assists", "xg", "npxg", "xa", "shots", "kp", "xgchain", "xgbuildup"].map((k) => {
+    const label = PLAYER_METRICS.find((m) => m.k === k).l;
+    const arr = pool.map((x) => x[k] * x.p90);
+    const va = a[k] * a.p90, vb = b[k] * b.p90;
+    const pa = percentile(arr, va), pb = percentile(arr, vb);
+    return `<div class="cmp-row"><div class="lbl">${label} /90</div>
+      <div class="v">${fix(va)}</div>
+      <div class="dual"><div><div class="a" style="width:${pa}%"></div></div><div><div class="b" style="width:${pb}%"></div></div></div>
+      <div class="v r">${fix(vb)}</div></div>`;
+  }).join("");
+  openSheet(`<h2 style="margin-top:0">Spielervergleich</h2>
+    <div class="legend"><span class="a">${esc(a.name)}</span><span class="b">${esc(b.name)}</span></div>
+    <div class="legend small muted" style="font-weight:400"><span>${esc(a.team)} · ${a.min}′</span><span>${esc(b.team)} · ${b.min}′</span></div>
+    <p class="muted small">Zahlen pro 90 Minuten. Die Balkenlänge zeigt das Perzentil in der Liga.</p>
+    ${rows}
+    <div class="row" style="margin-top:14px"><div class="grow small muted">Gesamt: ${a.goals} Tore / ${a.assists} Vorl.</div><div class="small muted">Gesamt: ${b.goals} Tore / ${b.assists} Vorl.</div></div>
+    <button class="chip" style="margin-top:14px" data-clearpicks>Auswahl zurücksetzen</button>`);
+}
+
+// --------------------------------------------------------------- Teams
+async function viewTeams() {
+  const xg = await load(`${state.league}/xg_teams.json`);
+  if (!xg?.length) return empty("xG-Daten fehlen noch.");
+  const rows = [...xg].sort((a, b) => (b.xg - b.xga) / b.p - (a.xg - a.xga) / a.p).map((t) => {
+    const d = (t.xg - t.xga) / t.p;
+    return `<tr data-team="${esc(t.team)}"><td class="team-cell ellipsis">${esc(t.team)}</td>
+      <td>${fix(t.xg / t.p)}</td><td>${fix(t.xga / t.p)}</td><td class="${d >= 0 ? "pos" : "neg"}">${d >= 0 ? "+" : ""}${fix(d)}</td>
+      <td>${fix(t.ppda, 1)}</td></tr>`;
+  }).join("");
+  return `<p class="muted small">Teamstärke nach Torchancen pro Spiel. PPDA: gegnerische Pässe pro eigener Defensivaktion, je niedriger, desto intensiver das Pressing. Tippe auf ein Team für den Verlauf.</p>
+    <div class="tbl-wrap"><table><thead><tr><th>Team</th><th>xG/Sp</th><th>xGA/Sp</th><th>xG-Diff</th><th>PPDA</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+
+async function teamSheet(name) {
+  const xg = await load(`${state.league}/xg_teams.json`);
+  const t = xg?.find((x) => x.team === name);
+  if (!t) return;
+  const last = t.last.slice(-12);
+  const W = 320, H = 110, bw = W / Math.max(1, last.length), max = Math.max(2.5, ...last.flatMap((m) => [m.xg, m.xga]));
+  const bars = last.map((m, i) => {
+    const x = i * bw, h1 = (m.xg / max) * (H / 2 - 6), h2 = (m.xga / max) * (H / 2 - 6);
+    return `<rect x="${x + 3}" y="${H / 2 - h1}" width="${bw - 6}" height="${h1}" rx="2" fill="var(--accent)"/>
+      <rect x="${x + 3}" y="${H / 2}" width="${bw - 6}" height="${h2}" rx="2" fill="var(--loss)" opacity=".8"/>
+      <text x="${x + bw / 2}" y="${H - 1}" font-size="8" fill="var(--muted)" text-anchor="middle">${m.gf}:${m.ga}</text>`;
+  }).join("");
+  const luck = t.pts - t.xpts;
+  openSheet(`<h2 style="margin-top:0">${esc(t.team)}</h2>
+    <div class="stat-grid" style="margin:10px 0">
+      ${[["xG", fix(t.xg, 1)], ["xGA", fix(t.xga, 1)], ["xPts", fix(t.xpts, 1)], ["Tore", `${t.gf}:${t.ga}`], ["Punkte", t.pts], ["Glück/Pech", (luck >= 0 ? "+" : "") + fix(luck, 1)]]
+        .map(([l, v]) => `<div class="card"><b>${v}</b><span class="muted small">${l}</span></div>`).join("")}
+    </div>
+    <h2>Letzte ${last.length} Spiele</h2>
+    <p class="muted small">Grün nach oben: eigene xG. Rot nach unten: xG des Gegners. Darunter das echte Ergebnis.</p>
+    <svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><line x1="0" x2="${W}" y1="${H / 2}" y2="${H / 2}" stroke="var(--line)"/>${bars}</svg>`);
+}
+
+// --------------------------------------------------------------- Mehr
+async function viewMehr() {
+  const [elo, status] = await Promise.all([load("elo.json"), load("status.json")]);
+  const lg = league();
+  const eloRows = (elo || []).filter((r) => r.country === lg.elo && r.level === 1).map((r, i) => `<tr><td>${i + 1}</td><td class="team-cell">${esc(r.club)}</td><td><b>${r.elo}</b></td><td class="muted">${esc(r.rank)}</td></tr>`).join("");
+  const src = Object.entries(status?.sources || {}).map(([k, v]) => `<div class="row small" style="margin:4px 0"><span>${v.ok ? "🟢" : "🔴"}</span><span class="grow">${esc(k)}</span>
+      <span class="muted">${v.ok ? new Date(v.updated).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" }) : esc(v.error || "Fehler")}</span></div>`).join("");
+  return `<h2>Elo-Stärke ${esc(lg.name)}</h2>
+    <p class="muted small">Teamstärke nach ClubElo. Die letzte Spalte ist der Rang in Europa.</p>
+    ${eloRows ? `<div class="tbl-wrap"><table><thead><tr><th>#</th><th>Club</th><th>Elo</th><th>Europa</th></tr></thead><tbody>${eloRows}</tbody></table></div>` : `<div class="card muted">Noch keine Elo-Daten.</div>`}
+    <h2>Datenstand</h2><div class="card">${src || `<span class="muted">Noch keine Daten geladen.</span>`}</div>
+    <h2>Als App installieren</h2>
+    <div class="card small">iPhone: In Safari auf Teilen tippen, dann „Zum Home-Bildschirm“.<br>Android: In Chrome im Menü „App installieren“ wählen.</div>
+    <p class="muted small" style="text-align:center">Daten: OpenLigaDB, football-data.org, Understat, ClubElo</p>`;
+}
+
+const empty = (t) => `<div class="empty">${esc(t)}</div>`;
+
+// --------------------------------------------------------------- render
+const VIEWS = { spiele: viewSpiele, tabelle: viewTabelle, spieler: viewSpieler, teams: viewTeams, mehr: viewMehr };
+
+async function render() {
+  $("#leagues").innerHTML = LEAGUES.map((l) => `<button class="chip ${l.id === state.league ? "active" : ""}" data-league="${l.id}">${l.name}</button>`).join("");
+  document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("active", b.dataset.tab === state.tab));
+  const view = $("#view");
+  const html = await VIEWS[state.tab]();
+  view.innerHTML = html;
+}
+
+document.addEventListener("click", (e) => {
+  const t = e.target.closest("button, [data-toggle], [data-player], [data-team], [data-close], [data-pick]");
+  if (!t) { if (e.target.id === "sheet") closeSheet(); return; }
+  const d = t.dataset;
+  if (d.league) { state.league = d.league; state.md = null; state.picks = []; state.pTeam = ""; localStorage.setItem("league", d.league); render(); }
+  else if (d.tab) { state.tab = d.tab; localStorage.setItem("tab", d.tab); render(); window.scrollTo(0, 0); }
+  else if (d.md) { state.md += Number(d.md); render(); }
+  else if (d.tmode) { state.tableMode = d.tmode; render(); }
+  else if (d.p90) { state.pPer90 = d.p90 === "1"; render(); }
+  else if (d.pick) {
+    e.stopPropagation();
+    const i = state.picks.indexOf(d.pick);
+    if (i >= 0) state.picks.splice(i, 1); else state.picks = [...state.picks.slice(-1), d.pick];
+    render();
+  }
+  else if (d.compare !== undefined) compareSheet();
+  else if (d.clearpicks !== undefined) { state.picks = []; closeSheet(); render(); }
+  else if (d.close !== undefined) closeSheet();
+  else if (d.player) playerSheet(d.player);
+  else if (d.team) teamSheet(d.team);
+  else if (d.toggle !== undefined) t.classList.toggle("open");
+});
+
+document.addEventListener("change", (e) => {
+  const d = e.target.dataset;
+  if (d.pmetric !== undefined) state.pMetric = e.target.value;
+  else if (d.pteam !== undefined) state.pTeam = e.target.value;
+  else if (d.pmin !== undefined) state.pMinMin = Number(e.target.value);
+  else return;
+  render();
+});
+
+let searchTimer;
+document.addEventListener("input", (e) => {
+  if (e.target.dataset.psearch === undefined) return;
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(async () => {
+    state.pSearch = e.target.value;
+    await render();
+    const s = $("[data-psearch]");
+    if (s) { s.focus(); s.setSelectionRange(s.value.length, s.value.length); }
+  }, 250);
+});
+
+// Live-Spiele: alle 60 s neu laden, solange die App offen ist
+setInterval(() => {
+  if (document.hidden || state.tab !== "spiele") return;
+  delete cache[`${state.league}/matches.json`];
+  render();
+}, 60000);
+
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
+render();
