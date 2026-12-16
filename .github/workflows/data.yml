@@ -23,7 +23,7 @@ concurrency:
 jobs:
   fetch:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -35,7 +35,7 @@ jobs:
           FOOTBALL_DATA_KEY: ${{ secrets.FOOTBALL_DATA_KEY }}
         run: |
           if [ "${{ github.event.schedule }}" = "*/15 14-22 * * 5,6,0" ]; then
-            python scripts/fetch_data.py openligadb elo derive
+            python scripts/fetch_data.py espn_live elo derive
           else
             python scripts/fetch_data.py ${{ github.event.inputs.sources }}
           fi

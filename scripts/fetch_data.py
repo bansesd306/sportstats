@@ -21,6 +21,7 @@ import requests
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from derive import derive_all  # noqa: E402
+import espn  # noqa: E402
 
 DATA = Path(__file__).resolve().parent.parent / "public" / "data"
 UA = {"User-Agent": "Mozilla/5.0 (private sportstats app)"}
@@ -254,6 +255,53 @@ def fetch_clubelo() -> dict:
     return {"clubs": len(out)}
 
 
+# ------------------------------------------------------------------ ESPN
+
+def build_table(slug: str) -> None:
+    ms = json.loads((DATA / slug / "matches.json").read_text())["matches"]
+    teams = json.loads((DATA / slug / "teams.json").read_text())
+    rows = {tid: {"id": tid, "team": t["name"], "short": t["short"], "logo": t["logoDark"], "p": 0, "w": 0, "d": 0, "l": 0,
+                  "gf": 0, "ga": 0, "pts": 0} for tid, t in teams.items()}
+    for m in ms:
+        if not m.get("finished") or m.get("hg") is None:
+            continue
+        for tid, gf, ga in ((m["hid"], m["hg"], m["ag"]), (m["aid"], m["ag"], m["hg"])):
+            r = rows.get(tid)
+            if not r:
+                continue
+            r["p"] += 1; r["gf"] += gf; r["ga"] += ga
+            k = "w" if gf > ga else "d" if gf == ga else "l"
+            r[k] += 1
+            r["pts"] += {"w": 3, "d": 1, "l": 0}[k]
+    out = sorted(rows.values(), key=lambda r: (-r["pts"], -(r["gf"] - r["ga"]), -r["gf"], r["team"]))
+    for i, r in enumerate(out):
+        r["pos"] = i + 1
+        r["gd"] = r["gf"] - r["ga"]
+    write(f"{slug}/table.json", out)
+
+
+def fetch_espn(season: int, full: bool) -> dict:
+    tm_idx = None
+    if full:
+        try:
+            tm_idx = espn.load_transfermarkt(Path("/tmp/tm_players.csv.gz"))
+        except Exception as e:  # noqa: BLE001
+            print(f"[hinweis] Transfermarkt-Datensatz: {e}")
+    info, errors = {}, []
+    for slug in LEAGUES:
+        try:
+            info[slug] = espn.run_league(slug, DATA, write, season, full, tm_idx)
+            build_table(slug)
+        except Exception as e:  # noqa: BLE001
+            errors.append(f"{slug}: {e}")
+            traceback.print_exc()
+    if errors and not info:
+        raise RuntimeError("; ".join(errors))
+    if errors:
+        info["fehler"] = errors
+    return info
+
+
 # ------------------------------------------------------------- eigenes Elo
 
 def _elo_run(matches, ratings=None, k=20, home_adv=65):
@@ -282,17 +330,9 @@ def compute_elo(season: int) -> dict:
             continue
         current = json.loads(path.read_text())["matches"]
         seed = {}
-        if slug == "bl1":  # Vorsaisons über OpenLigaDB einrechnen, damit die Werte stabiler sind
-            for past in (season - 2, season - 1):
-                try:
-                    ms = [{"home": m["team1"]["teamName"], "away": m["team2"]["teamName"],
-                           "kickoff": m.get("matchDateTimeUTC") or m.get("matchDateTime"), "finished": m.get("matchIsFinished"),
-                           "hg": next((x["pointsTeam1"] for x in m.get("matchResults") or [] if x.get("resultTypeID") == 2), None),
-                           "ag": next((x["pointsTeam2"] for x in m.get("matchResults") or [] if x.get("resultTypeID") == 2), None)}
-                          for m in get(f"https://api.openligadb.de/getmatchdata/bl1/{past}").json()]
-                    seed, _ = _elo_run(ms, seed)
-                except Exception as e:  # noqa: BLE001
-                    print(f"[hinweis] Elo-Vorsaison {past}: {e}")
+        prev_path = DATA / slug / "prev.json"
+        if prev_path.exists():
+            seed, _ = _elo_run(json.loads(prev_path.read_text()), {})
         teams = {m["home"] for m in current} | {m["away"] for m in current}
         start = {t: seed.get(t, 1450.0 if seed else 1500.0) for t in teams}
         ratings, hist = _elo_run(current, start)
@@ -312,13 +352,15 @@ def compute_elo(season: int) -> dict:
 SOURCES = {
     "openligadb": lambda s: fetch_openligadb(s),
     "football_data": lambda s: fetch_football_data(s),
+    "espn": lambda s: fetch_espn(s, full=True),
+    "espn_live": lambda s: fetch_espn(s, full=False),
     "elo": lambda s: compute_elo(s),
     "derive": lambda s: derive_all(DATA, write),
     # Understat und ClubElo sperren Server von GitHub Actions aus, deshalb nicht im Standardlauf.
     "understat": lambda s: fetch_understat(s),
     "clubelo": lambda s: fetch_clubelo(),
 }
-DEFAULT = ["openligadb", "football_data", "elo", "derive"]
+DEFAULT = ["espn", "elo", "derive"]
 
 
 def main(selected: list[str]) -> int:
@@ -328,8 +370,8 @@ def main(selected: list[str]) -> int:
     status["season"] = season
     status["leagues"] = {k: v["name"] for k, v in LEAGUES.items()}
     status.setdefault("sources", {})
-    for gone in ("understat", "clubelo"):
-        if gone not in (selected or DEFAULT):
+    for gone in ("understat", "clubelo", "openligadb", "football_data", "espn_live", "espn"):
+        if gone not in (selected or DEFAULT) and gone not in ("espn", "espn_live"):
             status["sources"].pop(gone, None)
     failures = 0
     for name in selected or DEFAULT:
