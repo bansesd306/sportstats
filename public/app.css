@@ -335,6 +335,8 @@ body { font-size: 16px; }
 .photo, .photo.xl, .photo.cut { width: 44px; height: 44px; border-radius: 50%; object-fit: cover; object-position: 50% 12%; background: var(--card2); border: 1.5px solid #36e2a066; box-shadow: 0 0 0 2px #0b0f14; }
 .photo.xl { width: 96px; height: 96px; font-size: 30px; border: 2px solid #36e2a0aa; }
 .photo.cut { object-fit: cover; object-position: 50% 8%; background: var(--card2); }
+/* Transfermarkt-Porträts (alle Ligen außer Bundesliga) sind schon eng geschnitten: ganz zeigen statt hineinzoomen */
+img.photo:not(.cut) { object-fit: contain; object-position: 50% 100%; background: #dde2e6; }
 /* Statistik-Übersicht */
 .card.ov { padding: 10px 14px 6px; }
 .ovh { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; font-size: 15px; }
@@ -380,3 +382,21 @@ body { font-size: 16px; }
 @keyframes swl { from { opacity: .4; transform: translateX(28px); } to { opacity: 1; transform: none; } }
 @keyframes swr { from { opacity: .4; transform: translateX(-28px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { #view.swl, #view.swr { animation: none; } }
+/* Stärken/Schwächen-Chips */
+.chips { display: flex; flex-wrap: wrap; gap: 7px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 11px 6px 6px; border-radius: 999px; font-size: 13.5px; font-weight: 700; line-height: 1.2; }
+.chip b { min-width: 22px; height: 22px; padding: 0 5px; border-radius: 999px; display: grid; place-items: center; font-size: 12px; color: #0b0f14; }
+.chip.good { background: #36e2a01c; color: #b9f5dc; border: 1px solid #36e2a04d; } .chip.good b { background: var(--win); }
+.chip.bad { background: #ff6b6b1a; color: #ffc9c9; border: 1px solid #ff6b6b4d; } .chip.bad b { background: var(--red); }
+/* Aufklappbare Abschnitte */
+details.fold { background: var(--card); border-radius: 16px; margin-bottom: 10px; border: 1px solid #ffffff0d; }
+details.fold > summary { list-style: none; display: flex; align-items: center; gap: 10px; padding: 14px 16px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+details.fold > summary::-webkit-details-marker { display: none; }
+details.fold > summary b { display: block; font-size: 15.5px; }
+details.fold > summary .tiny { display: block; margin-top: 2px; }
+details.fold .chev { width: 9px; height: 9px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(45deg); transition: transform .2s; margin-right: 4px; flex: none; }
+details.fold[open] .chev { transform: rotate(-135deg); }
+details.fold[open] > summary { border-bottom: 1px solid #ffffff0d; }
+details.fold .foldin { padding: 10px 10px 2px; }
+details.fold .foldin > .card { background: transparent; margin-bottom: 8px; }
+details.fold .foldin .kpis { margin-left: 0; margin-right: 0; }

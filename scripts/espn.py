@@ -27,10 +27,12 @@ SITE = "https://site.api.espn.com/apis/site/v2/sports/soccer"
 ESPN = {"bl1": "ger.1", "pl": "eng.1", "laliga": "esp.1", "seriea": "ita.1", "ligue1": "fra.1"}
 HEADERS = {"User-Agent": "Mozilla/5.0 (private sportstats app)", "Accept": "application/json"}
 
-# Eigenes xG-Modell: logistische Regression auf 6.428 Schüssen aus StatsBomb Open Data
+# Eigenes xG-Modell: logistische Regression, Startwerte aus 6.428 Schüssen (StatsBomb Open Data),
+# im Dez. 2026 nachkalibriert auf 19.745 Schüssen der Top-5-Ligen aus ESPN-Koordinaten (Saison 2026/27).
 # Merkmale: Distanz (m), Torwinkel (rad), Kopfball, direkter Freistoß, Distanz*Kopfball
-XG_W = [-0.9101, -0.1314, 1.408, -0.7512, 0.9871, -0.0779]
+XG_W = [-1.5898, -0.0794, 1.4506, -0.374, 0.9871, -0.1098]
 XG_PENALTY = 0.76
+XG_VERSION = 2  # hochzählen, wenn sich das Modell ändert: gespeicherte Spiele werden dann neu bewertet
 
 _session = requests.Session()
 _session.headers.update(HEADERS)
@@ -309,13 +311,28 @@ def process_summary(d: dict, match: dict) -> dict:
         out["shots"].append({"side": side, "min": minute((p.get("clock") or {}).get("displayValue")),
                              "pid": pid(shooter, side) if shooter else None, "name": shooter,
                              "aid": pid(assister, side) if assister else None,
-                             "res": SHOT_TYPES[typ], "x": x, "y": y, "xg": xg, "head": head, "pen": pen})
-    for side in ("home", "away"):
-        sh = [s for s in out["shots"] if s["side"] == side]
-        out["stats"].setdefault(side, {})["xg"] = round(sum(s["xg"] for s in sh), 2)
-        out["stats"][side]["npxg"] = round(sum(s["xg"] for s in sh if not s["pen"]), 2)
-        out["stats"][side]["xgot"] = round(sum(s["xg"] for s in sh if s["res"] in ("goal", "saved")), 2)
+                             "res": SHOT_TYPES[typ], "x": x, "y": y, "xg": xg, "head": head, "pen": pen, "fk": fk})
+    sum_xg(out)
     return out
+
+
+def sum_xg(det: dict) -> None:
+    for side in ("home", "away"):
+        sh = [s for s in det["shots"] if s["side"] == side]
+        det["stats"].setdefault(side, {})["xg"] = round(sum(s["xg"] for s in sh), 2)
+        det["stats"][side]["npxg"] = round(sum(s["xg"] for s in sh if not s["pen"]), 2)
+        det["stats"][side]["xgot"] = round(sum(s["xg"] for s in sh if s["res"] in ("goal", "saved")), 2)
+    det["xgv"] = XG_VERSION
+
+
+def rescore(det: dict) -> bool:
+    """Gespeichertes Spiel mit dem aktuellen xG-Modell neu bewerten. True, wenn etwas geändert wurde."""
+    if det.get("xgv") == XG_VERSION:
+        return False
+    for s in det.get("shots") or []:
+        s["xg"] = shot_xg(s.get("x"), s.get("y"), bool(s.get("head")), bool(s.get("fk")), bool(s.get("pen")))
+    sum_xg(det)
+    return True
 
 
 # --------------------------------------------------------------- Kader
@@ -551,6 +568,8 @@ def run_league(slug: str, data: Path, write, season: int, full: bool, tm_idx: di
         f = lg_dir / "m" / f"{m['id']}.json"
         if f.exists():
             det = json.loads(f.read_text())
+            if rescore(det):
+                write(f"{slug}/m/{m['id']}.json", det)
             details.append(det)
             score = {"home": 0, "away": 0}
             goals = []
