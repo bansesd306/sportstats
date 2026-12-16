@@ -26,20 +26,20 @@ UA = {"User-Agent": "StatzApp/1.0 (private football stats app; https://github.co
 _s = requests.Session()
 _s.headers.update(UA)
 MAX_AGE_DAYS = 7
-VERSION = 3
+VERSION = 4
 # Feste Wikipedia-Titel (de), wo die Suche danebenliegt. Schlüssel: Kurzname aus teams.json
 CLUB_TITLES = {"Deportivo": "Deportivo La Coruña", "Inter": "Inter Mailand", "Genoa": "CFC Genua 1893",
                "Napoli": "SSC Neapel", "Sassuolo": "US Sassuolo Calcio", "Torino": "FC Turin",
                "Venezia": "Venezia FC", "Auxerre": "AJ Auxerre"}
-STADIUM_TITLES = {"Fiorentina": "Stadio Artemio Franchi", "Monza": "Stadio Brianteo", "Augsburg": "WWK-Arena",
-                  "Hull": "MKM Stadium", "Racing": "Estadio El Sardinero", "Bologna": "Stadio Renato Dall’Ara"}
+STADIUM_TITLES = {"Fiorentina": "Stadio Artemio Franchi (Florenz)", "Monza": "Stadio Brianteo", "Augsburg": "WWK-Arena",
+                  "Hull": "MKM Stadium", "Racing": "Campos de Sport de El Sardinero", "Bologna": "Stadio Renato Dall’Ara"}
 
 
 def fixed(title: str | None) -> dict | None:
     if not title:
         return None
     try:
-        return wiki_summary("de", title)
+        return wiki_summary("de", title) or wiki_summary("en", title)
     except Exception as e:  # noqa: BLE001
         print(f"[hinweis] Wikipedia '{title}': {e}")
         return None
