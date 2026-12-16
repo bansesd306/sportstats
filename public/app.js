@@ -579,6 +579,7 @@ async function vTeam(id) {
     body = `<div class="kpis four">${[["Platz", row.pos ?? "–"], ["Punkte", row.pts ?? "–"], ["Tore", `${row.gf ?? 0}:${row.ga ?? 0}`], ["Elo", e?.elo ?? "–"]].map(([l, v]) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join("")}</div>
       ${ts ? `<div class="kpis four">${[["xG", f1(ts.xg)], ["xG gegen", f1(ts.opp_xg)], ["xPts", f1(ts.xpts)], ["Ballbesitz", Math.round(ts.possessionPct) + "%"]].map(([l, v]) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join("")}</div>` : ""}
       ${await teamDflKpis(id, mine)}
+      ${await teamOpta(id, teams)}
       ${next ? `<div class="h">Nächstes Spiel</div>${matchCard(next, teams)}` : ""}
       ${last.length ? `<div class="h">Letzte Spiele</div>${last.map((m) => matchCard(m, teams)).join("")}` : ""}
       ${top.length ? `<div class="h">Top-Torschützen</div><div class="card tight list">${top.map((p) => `<a class="li tap" href="#/${S.lg}/spieler/${p.id}">${photo(p)}<span class="grow ell" style="font-weight:600">${esc(p.name)}</span><span class="small muted">xG ${f1(p.xg)}</span><b style="width:28px;text-align:right">${p.g || 0}</b></a>`).join("")}</div>` : ""}
@@ -588,6 +589,24 @@ async function vTeam(id) {
   return hero + seg + body;
 }
 
+const OPTA_T = [["rating", 0, "FotMob-Bewertung", 2], ["xg", 0, "xG (Opta)", 1], ["xga", 0, "xG gegen (Opta)", 1, true], ["bc", 0, "Großchancen", 0], ["bcm", 0, "Großchancen vergeben", 0, true],
+  ["sot", 0, "Schüsse aufs Tor pro Spiel", 1], ["boxTouches", 0, "Ballkontakte im Strafraum", 0], ["poss", 0, "Ballbesitz", "%"], ["accPass", 0, "Angekommene Pässe pro Spiel", 0], ["accPass", 1, "Passquote", "%"],
+  ["longBalls", 1, "Quote lange Bälle", "%"], ["crosses", 1, "Flankenquote", "%"], ["possWonAtt", 0, "Ballgewinne im letzten Drittel pro Spiel", 1], ["int", 0, "Abgefangene Bälle pro Spiel", 1],
+  ["clear", 0, "Klärungen pro Spiel", 1], ["saves", 0, "Paraden pro Spiel", 1], ["fouls", 0, "Fouls pro Spiel", 1, true], ["cleanSheets", 0, "Zu-null-Spiele", 0]];
+async function teamOpta(id, teams) {
+  const fm = await L("fotmob.json");
+  const mine = fm?.teams?.[id];
+  if (!mine) return "";
+  const all = Object.values(fm.teams);
+  const rows = OPTA_T.map(([k, i, l, fmt, lower]) => {
+    const v = mine[k]?.[i];
+    if (v == null) return "";
+    const rank = 1 + all.filter((x) => x[k]?.[i] != null && (lower ? x[k][i] < v : x[k][i] > v)).length;
+    const disp = fmt === "%" ? Math.round(v) + "%" : fmt === 2 ? f2(v) : fmt === 1 ? f1(v) : int(v);
+    return `<div class="kv"><span class="k">${l}</span><span class="v">${disp}</span><span class="pct"><span class="dim small">${rank}.</span></span></div>`;
+  }).join("");
+  return rows ? `<div class="h">Opta-Werte (FotMob)</div><div class="card tight list">${rows}</div><p class="note">Rechts: Platz in der Liga. Quelle: FotMob/Opta über den Daten-Knopf.</p>` : "";
+}
 async function teamDflKpis(id, mine) {
   if (S.lg !== "bl1") return "";
   const dm = await L("dflm.json");
@@ -779,8 +798,46 @@ async function vSpieler(id) {
           <td>${min}${st ? "" : "*"}</td><td>${g || ""}</td><td>${a || ""}</td><td>${sh || ""}</td><td>${xg ? f2(xg) : ""}</td><td>${xa ? f2(xa) : ""}</td><td class="l"><span class="form"><i class="${res}" style="width:30px">${gf}:${ga}</i></span>${yc ? ` <span class="yc"></span>` : ""}${rc ? ` <span class="rc"></span>` : ""}</td></tr>`;
       }).join("")}</tbody></table></div><p class="note">* eingewechselt · ST = Spieltag</p>`;
   }
-  return hero + tog + pcNote + sections + `<p class="note">xG und xA kommen aus unserem eigenen Modell.</p>` + shotHtml + logHtml +
+  const opta = await optaSections(id, p, pool, isGK);
+  return hero + tog + pcNote + sections + `<p class="note">xG und xA kommen aus unserem eigenen Modell.</p>` + opta + shotHtml + logHtml +
     `<button class="card tap" style="width:100%;text-align:center;font-weight:700;color:var(--accent)" data-pickplayer="${id}">${S.picks.includes(id) ? "✓ Für Vergleich gewählt" : "Mit anderem Spieler vergleichen"}</button>`;
+}
+
+/* Opta-Werte aus FotMob (über den Daten-Knopf geladen) */
+const OPTA_P = {
+  angriff: ["Opta: Abschluss & Kreativität", [["rating", 0, "FotMob-Bewertung", 2], ["xg", 0, "xG (Opta)", 1], ["xgot", 0, "xGOT (Opta)", 1], ["xa", 0, "xA (Opta)", 1], ["xgxa90", 0, "xG + xA pro 90", 2],
+    ["shots90", 0, "Schüsse pro 90", 1], ["sot90", 1, "Schussgenauigkeit", "%"], ["boxTouches90", 0, "Ballkontakte im Strafraum pro 90", 1], ["chances", 0, "Kreierte Chancen", 0], ["bcc", 0, "Großchancen kreiert", 0], ["bcm", 0, "Großchancen vergeben", 0, true], ["penWon", 0, "Elfmeter herausgeholt", 0]]],
+  ball: ["Opta: Ballführung & Passspiel", [["dribbles90", 0, "Erfolgreiche Dribblings pro 90", 1], ["dribbles90", 1, "Dribbling-Erfolgsquote", "%"], ["accPass90", 0, "Angekommene Pässe pro 90", 1], ["accPass90", 1, "Passquote (Opta)", "%"],
+    ["longBalls90", 0, "Angekommene lange Bälle pro 90", 1], ["longBalls90", 1, "Quote lange Bälle", "%"]]],
+  defensive: ["Opta: Defensive", [["int90", 0, "Abgefangene Bälle pro 90", 1], ["clear90", 0, "Klärungen pro 90", 1], ["blocks90", 0, "Geblockte Schüsse pro 90", 1], ["possWonAtt90", 0, "Ballgewinne im letzten Drittel pro 90", 1],
+    ["fouls90", 0, "Fouls pro 90", 1, true], ["penConc", 0, "Elfmeter verursacht", 0, true]]],
+  torwart: ["Opta: Torwart", [["saves90", 0, "Paraden pro 90", 1], ["conceded90", 0, "Gegentore pro 90", 2, true], ["cleanSheets", 0, "Zu-null-Spiele", 0]]],
+};
+async function optaSections(id, p, pool, isGK) {
+  const fms = S.cmpWorld ? await Promise.all(LEAGUES.map((l) => load(`${l.id}/fotmob.json`))) : [await L("fotmob.json")];
+  const mine = (await L("fotmob.json"))?.players?.[id];
+  if (!mine) return "";
+  const allP = Object.assign({}, ...fms.map((f) => f?.players || {}));
+  const peers = pool.map((x) => allP[x.id]).filter(Boolean);
+  const groups = isGK ? ["torwart", "ball"] : ["angriff", "ball", "defensive"];
+  const html = groups.map((g) => {
+    const [title, rows] = OPTA_P[g];
+    const items = rows.map(([k, i, l, fmt, lower]) => {
+      const v = mine[k]?.[i];
+      if (v == null) return null;
+      const arr = peers.map((x) => x[k]?.[i]).filter((x) => x != null);
+      let pc = null;
+      if (arr.length > 5) { const better = arr.filter((x) => (lower ? x > v : x < v)).length, same = arr.filter((x) => x === v).length; pc = Math.round(((better + same / 2) / arr.length) * 100); }
+      const disp = fmt === "%" ? Math.round(v) + "%" : fmt === 2 ? f2(v) : fmt === 1 ? f1(v) : int(v);
+      return { l, disp, pc };
+    }).filter(Boolean);
+    if (!items.length) return "";
+    const withPc = items.filter((x) => x.pc != null);
+    const pizza = withPc.length >= 3 ? `<div class="pizza">${pizzaSvg(withPc.map((x) => ({ l: x.l.replace(/ pro 90$/, "").replace(/^Angekommene /, ""), pc: x.pc })))}</div>` : "";
+    return `<div class="h">${title}</div><div class="card tight">${pizza}<div class="list">${items.map((x) => `<div class="kv"><span class="k">${x.l}</span><span class="v">${x.disp}</span><span class="pct">${x.pc != null ? `<span class="pchip" style="background:${pcColor(x.pc)}">${x.pc}</span>` : ""}</span></div>`).join("")}</div></div>`;
+  }).join("");
+  const at = (await L("fotmob.json"))?.at;
+  return html + `<p class="note">Opta-Werte über FotMob, geladen mit dem Daten-Knopf${at ? ` am ${dt(at, { day: "2-digit", month: "2-digit" })}` : ""}. Werte „pro 90“ und Quoten zählen FotMob-seitig nur Spieler mit genug Einsatzzeit.</p>`;
 }
 
 /* ================================================================ Statistiken (Ranglisten) */
@@ -911,8 +968,8 @@ async function vMehr() {
     <div class="card tight list">${GLOSS.filter(([, t, x]) => x.length > 25).map(([, t, x]) => `<details class="lex"><summary>${esc(t)}</summary><p>${esc(x)}</p></details>`).join("")}</div>`;
   return facts + lex + `<div class="h">Datenstand</div><div class="card tight list">${src || `<div class="kv muted">Noch keine Daten</div>`}</div>
     <div class="h">Woher die Daten kommen</div><div class="card small" style="line-height:1.6">Spiele, Aufstellungen, Spielstatistiken, Kader und Schüsse: ESPN.<br>Bundesliga-Laufdaten, offizielles xG und Formationen: bundesliga.com.<br>Schlagzeilen: RSS-Feeds von kicker, Sportschau, 11FREUNDE, BBC und ESPN.<br>xG, xA, xPts: eigenes Modell, trainiert auf 6.400 Schüssen aus StatsBomb Open Data.<br>Marktwerte und Fotos: Transfermarkt-Datensatz von dcaribou (Stand Juni 2026).<br>Elo, Prognosen, Serien: eigene Berechnung.</div>
-    <div class="h">Daten-Knopf (FotMob)</div><a class="card tap" style="display:block" href="import.html"><b style="color:var(--accent)">Daten-Knopf einrichten →</b><div class="small muted" style="margin-top:4px">Lesezeichen, mit dem du Statistikseiten selbst an Statz übergibst.</div></a>
-    <div class="h">Version</div><div class="card small">App-Stand 16.12. 06:52 UTC</div>
+    <div class="h">Daten-Knopf (FotMob)</div><a class="card tap" style="display:block" href="upload.html"><b style="color:var(--accent)">GitHub-Schlüssel für den Knopf eintragen →</b><div class="small muted" style="margin-top:4px">Einmalig, damit der Knopf die Daten selbst speichern kann.</div></a><a class="card tap" style="display:block" href="import.html"><b style="color:var(--accent)">Daten-Knopf einrichten →</b><div class="small muted" style="margin-top:4px">Lesezeichen, mit dem du Statistikseiten selbst an Statz übergibst.</div></a>
+    <div class="h">Version</div><div class="card small">App-Stand 16.12. 13:46 UTC</div>
     <div class="h">Als App installieren</div><div class="card small" style="line-height:1.6">iPhone: in Safari auf Teilen tippen, dann „Zum Home-Bildschirm“.<br>Android: in Chrome im Menü „App installieren“.</div>`;
 }
 

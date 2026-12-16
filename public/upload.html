@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Statz – Daten übernehmen</title>
+<style>
+  body { margin: 0; background: #0b0f14; color: #eef2f6; font: 17px/1.55 -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 640px; margin: 0 auto; padding: 24px 16px 60px; }
+  h1 { font-size: 24px; margin: 0 0 10px; } h1 b { color: #36e2a0; }
+  .card { background: #151c24; border: 1px solid #ffffff12; border-radius: 16px; padding: 16px; margin: 12px 0; }
+  input { width: 100%; box-sizing: border-box; background: #0b0f14; color: #eef2f6; border: 1px solid #2e3b46; border-radius: 10px; padding: 12px; font: 15px monospace; }
+  button { background: #36e2a0; color: #06231a; border: 0; border-radius: 12px; padding: 13px 18px; font-weight: 800; font-size: 16px; margin-top: 10px; width: 100%; }
+  .muted { color: #8696a5; font-size: 14px; } .ok { color: #36e2a0; font-weight: 700; } .bad { color: #ff6b6b; font-weight: 700; }
+  a { color: #36e2a0; } ol { padding-left: 20px; } li { margin: 6px 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Daten <b>übernehmen</b></h1>
+  <div class="card" id="status">Warte auf Daten vom Statz-Knopf …</div>
+  <div class="card" id="setup" hidden>
+    <b>Einmalig: GitHub-Schlüssel eintragen</b>
+    <p class="muted">Damit diese Seite die Daten selbst in deine App speichern kann. Der Schlüssel bleibt nur hier auf deinem Handy.</p>
+    <ol class="muted">
+      <li>Öffne <a href="https://github.com/settings/personal-access-tokens/new" target="_blank">github.com/settings/personal-access-tokens/new</a> (eingeloggt als bansesd306).</li>
+      <li>Name: <code>statz</code>, Ablauf: 1 Jahr (oder länger).</li>
+      <li>Repository access: <b>Only select repositories</b> → <b>sportstats</b>.</li>
+      <li>Permissions → Repository permissions → <b>Contents: Read and write</b>.</li>
+      <li>„Generate token“ tippen, den Schlüssel (beginnt mit <code>github_pat_</code>) kopieren und hier einfügen.</li>
+    </ol>
+    <input id="tok" placeholder="github_pat_…" autocomplete="off">
+    <button id="save">Schlüssel speichern</button>
+  </div>
+</main>
+<script>
+const REPO = "bansesd306/sportstats", PATH = "inbox/fotmob.json";
+const st = document.getElementById("status"), setup = document.getElementById("setup");
+let payload = null;
+const tok = () => localStorage.getItem("statzGhToken");
+function show(html) { st.innerHTML = html; }
+async function upload() {
+  if (!payload) return;
+  if (!tok()) { setup.hidden = false; show("Daten sind da (" + Math.round(payload.length / 1024) + " KB). Bitte einmalig unten den GitHub-Schlüssel eintragen."); return; }
+  setup.hidden = true;
+  show("Speichere Daten in deiner App …");
+  const h = { Authorization: "Bearer " + tok(), Accept: "application/vnd.github+json" };
+  try {
+    let sha;
+    const cur = await fetch(`https://api.github.com/repos/${REPO}/contents/${PATH}`, { headers: h });
+    if (cur.status === 401) { localStorage.removeItem("statzGhToken"); setup.hidden = false; show('<span class="bad">Der Schlüssel funktioniert nicht.</span> Bitte neu eintragen.'); return; }
+    if (cur.ok) sha = (await cur.json()).sha;
+    const b64 = btoa(unescape(encodeURIComponent(payload)));
+    const r = await fetch(`https://api.github.com/repos/${REPO}/contents/${PATH}`, { method: "PUT", headers: h,
+      body: JSON.stringify({ message: "FotMob-Daten vom Daten-Knopf", content: b64, sha }) });
+    if (!r.ok) throw new Error("GitHub antwortet " + r.status + " " + (await r.text()).slice(0, 120));
+    show('<span class="ok">✓ Gespeichert!</span><br>In etwa 2–3 Minuten sind die neuen Werte in Statz. Du kannst dieses Fenster schließen.<br><br><a href="./">Zu Statz →</a>');
+    payload = null;
+  } catch (e) { show('<span class="bad">Fehler:</span> ' + e.message); }
+}
+document.getElementById("save").onclick = () => {
+  const v = document.getElementById("tok").value.trim();
+  if (!/^(github_pat_|ghp_)/.test(v)) { alert("Das sieht nicht wie ein GitHub-Schlüssel aus."); return; }
+  localStorage.setItem("statzGhToken", v); upload();
+};
+addEventListener("message", (e) => {
+  if (!/^https:\/\/(www\.)?fotmob\.com$/.test(e.origin) || typeof e.data !== "string" || !e.data.startsWith('{"v":')) return;
+  payload = e.data; e.source && e.source.postMessage("statz-ok", e.origin); upload();
+});
+if (window.opener) window.opener.postMessage("statz-ready", "*");
+if (!window.opener && !tok()) { setup.hidden = false; show("Hier kannst du den Schlüssel schon vorab eintragen."); }
+</script>
+</body>
+</html>

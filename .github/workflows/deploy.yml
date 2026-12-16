@@ -5,7 +5,7 @@ on:
     branches: [main]
     paths: ["public/**", ".github/workflows/deploy.yml"]
   workflow_run:
-    workflows: ["Daten aktualisieren"]
+    workflows: ["Daten aktualisieren", "FotMob übernehmen"]
     types: [completed]
   workflow_dispatch:
 

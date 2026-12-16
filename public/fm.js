@@ -97,8 +97,20 @@
     const blob = new Blob([text], { type: "application/json" });
     const name = "statz-fotmob-" + new Date().toISOString().slice(0, 10) + ".json";
     say(`Fertig: ${done - fail} Listen, ${Math.round(text.length / 1024)} KB. Jetzt „Datei laden“ tippen und die Datei an Claude schicken.`);
+    say(`Fertig: ${done - fail} Listen, ${Math.round(text.length / 1024)} KB. Tippe auf „An Statz senden“.`);
     const dl = btn("Datei laden", () => { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); });
-    box.insertBefore(dl, box.children[1]);
+    const send = btn("An Statz senden", () => {
+      const w = window.open("https://bansesd306.github.io/sportstats/upload.html", "statzupload");
+      if (!w) { say("Fenster wurde blockiert. Bitte Pop-ups für fotmob.com erlauben oder „Datei laden“ nutzen."); return; }
+      const onMsg = (e) => {
+        if (e.origin !== "https://bansesd306.github.io") return;
+        if (e.data === "statz-ready") w.postMessage(text, "https://bansesd306.github.io");
+        if (e.data === "statz-ok") { removeEventListener("message", onMsg); say("✓ An Statz übergeben. Im neuen Tab siehst du, ob das Speichern geklappt hat."); }
+      };
+      addEventListener("message", onMsg);
+    });
+    box.insertBefore(send, box.children[1]);
+    box.insertBefore(dl, box.children[2]);
   } catch (e) {
     say("Fehler: " + (e.message || e));
     const text = JSON.stringify(out);
