@@ -28,24 +28,16 @@ def _state(html: str):
 def probe(season: int, write) -> dict:
     import json as _j
     out = {}
-    r = requests.get(f"{BASE}/spieler/laufdistanz/{season_slug(season)}", headers=UA, timeout=30)
-    html = r.text
-    out["firebase"] = sorted(set(re.findall(r'[a-z0-9\-]+\.firebaseio\.com|[a-z0-9\-]+\.firebasedatabase\.app', html)))[:10]
-    out["scripts"] = re.findall(r'<script[^>]+src="([^"]+)"', html)[:20]
-    st = _state(html) or {}
-    dist = [v for k, v in st.items() if "distanceCovered" in k]
-    out["distN"] = [len(v) if isinstance(v, list) else type(v).__name__ for v in dist]
-    # Spielerseite
-    p = requests.get("https://www.bundesliga.com/de/bundesliga/spieler/santiago-castaneda", headers=UA, timeout=30)
-    out["playerStatus"] = p.status_code
-    ps = _state(p.text) or {}
-    out["playerKeys"] = [str(k)[:140] for k in ps.keys()]
-    for k, v in ps.items():
+    c = requests.get("https://www.bundesliga.com/de/bundesliga/clubs/fc-bayern-muenchen/kader", headers=UA, timeout=30)
+    cs = _state(c.text) or {}
+    out["clubStatus"] = c.status_code
+    out["clubKeys"] = [str(k)[:160] for k in cs.keys()]
+    out["playerLinks"] = sorted(set(re.findall(r'/de/bundesliga/spieler/[a-z0-9\-]+', c.text)))
+    for k, v in cs.items():
         t = _j.dumps(v, ensure_ascii=False)
-        if any(w in t for w in ("distanceCovered", "sprints", "tacklingGames", "Laufdistanz")):
-            out.setdefault("playerHits", []).append({"key": str(k)[:140], "data": t[:2500]})
-    pt = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", p.text))
-    i = pt.find("Laufdistanz")
-    out["playerText"] = pt[max(0, i - 300): i + 1500] if i >= 0 else None
+        if "DFL-OBJ-" in t:
+            out.setdefault("clubHits", []).append({"key": str(k)[:160], "n": t.count("DFL-OBJ-"), "data": t[:1500]})
+    cl = requests.get("https://www.bundesliga.com/de/bundesliga/clubs", headers=UA, timeout=30)
+    out["clubLinks"] = sorted(set(re.findall(r'/de/bundesliga/clubs/[a-z0-9\-]+', cl.text)))
     write("bl_probe.json", out)
-    return {"firebase": out["firebase"], "player": out["playerStatus"]}
+    return {"club": out["clubStatus"], "players": len(out["playerLinks"]), "clubs": len(out["clubLinks"])}
