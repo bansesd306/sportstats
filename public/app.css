@@ -408,3 +408,25 @@ details.fold .foldin .kpis { margin-left: 0; margin-right: 0; }
 .kpis.big .kpi { padding: 12px 4px 10px; }
 .kpis.big .kpi b { font-size: 26px; line-height: 1.1; }
 .kpis.big .kpi span { font-size: 12.5px; }
+
+/* Vorbericht: Prognose, direkter Vergleich, Fakten, Form */
+.probbar.big { height: 34px; font-size: 14px; border-radius: 11px; }
+.probleg { display: flex; justify-content: space-between; margin-top: 8px; font-size: 13px; color: var(--muted); gap: 6px; }
+.probleg span:nth-child(2) { text-align: center; } .probleg span:last-child { text-align: right; }
+.probleg b { display: block; font-size: 19px; color: var(--text); }
+.h2h .h2hbig { display: grid; grid-template-columns: 1fr auto 1fr; align-items: end; text-align: center; gap: 8px; }
+.h2h .h2hbig > div { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.h2h .h2hbig b { font-size: 34px; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.h2h .h2hbig span { font-size: 12px; color: var(--muted); }
+.h2h .wdl { display: flex; gap: 3px; height: 9px; border-radius: 6px; overflow: hidden; margin: 12px 0 10px; }
+.h2h .h2hsub { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); gap: 8px; flex-wrap: wrap; }
+.h2h .h2hsub b { color: var(--text); font-size: 15px; }
+.h2hrow { display: grid; grid-template-columns: 64px minmax(0,1fr) 62px minmax(0,1fr); gap: 8px; color: inherit; }
+.h2hrow .d { display: flex; flex-direction: column; font-size: 12px; color: var(--muted); min-width: 0; }
+.h2hrow .t { font-size: 14px; } .h2hrow .t.r { text-align: right; } .h2hrow .t.b { font-weight: 800; }
+.sc { font-weight: 800; font-variant-numeric: tabular-nums; text-align: center; border-radius: 8px; padding: 3px 6px; font-size: 15px; background: var(--card2); display: flex; flex-direction: column; line-height: 1.15; }
+.sc small { font-size: 9.5px; font-weight: 600; color: var(--muted); }
+.sc.W { box-shadow: inset 0 -3px 0 var(--win); } .sc.L { box-shadow: inset 0 -3px 0 var(--loss); } .sc.D { box-shadow: inset 0 -3px 0 var(--draw); }
+.frow { color: inherit; } .frow .sc { min-width: 46px; }
+.facts .li { align-items: flex-start; font-size: 14.5px; line-height: 1.4; }
+.facts .fi { width: 22px; flex: none; text-align: center; }

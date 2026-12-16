@@ -263,9 +263,9 @@ async function vSpiel(id) {
     ${goals.length ? `<div class="scorers"><div>${sc("home")}</div><div>${sc("away")}</div></div>` : ""}
     <div class="meta">${m.md}. Spieltag · ${m.timeValid === false ? "Termin offen" : dt(m.kickoff, { weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}${det?.venue ? " · " + esc(det.venue) : ""}${det?.attendance ? ` · ${int(det.attendance)} Zuschauer` : ""}</div></div>`;
 
-  if (m.state === "pre" || !det) return hero + (await preview(m, h, a, colors)) + (dm?.lineup ? await dflLineups(dm, h, a, colors, true) : "");
+  if (m.state === "pre" || !det) return hero + (await vorbericht(m, h, a, colors, teams, matches, false)) + (dm?.lineup ? await dflLineups(dm, h, a, colors, true) : "");
 
-  const tabs = [["info", "Übersicht"], ["stats", "Statistiken"], ["schuesse", "Schüsse & xG"], ["aufstellung", "Aufstellungen"]];
+  const tabs = [["info", "Übersicht"], ["stats", "Statistiken"], ["schuesse", "Schüsse & xG"], ["aufstellung", "Aufstellungen"], ["vergleich", "Direkter Vergleich"]];
   const seg = `<div class="seg">${tabs.map(([k, l]) => `<button class="${S.matchTab === k ? "on" : ""}" data-mtab="${k}">${l}</button>`).join("")}</div>`;
   let body = "";
   const hs = enrichStats(det.stats.home), as = enrichStats(det.stats.away);
@@ -285,6 +285,8 @@ async function vSpiel(id) {
       <div class="legend"><span><i style="background:${colors[0]}"></i>${esc(h.short)} ${f2(hs.xg)} xG</span><span><i style="background:${colors[1]}"></i>${esc(a.short)} ${f2(as.xg)} xG</span><span>Größe = xG · voll = Tor</span></div></div>
       ${xgFlow(det, colors, h, a)}
       <div class="h">Alle Schüsse</div><div class="card tight list">${list || `<div class="li muted">Keine Schussdaten</div>`}</div>`;
+  } else if (S.matchTab === "vergleich") {
+    body = await vorbericht(m, h, a, colors, teams, matches, true);
   } else if (S.matchTab === "aufstellung") {
     body = (dm?.lineup ? await dflLineups(dm, h, a, colors, false) : "") + ["home", "away"].map((side) => {
       const t = side === "home" ? h : a, lu = det.lineups[side];
@@ -384,23 +386,197 @@ async function dflLineups(dm, h, a, colors, pre) {
     `<p class="note">${isPred ? "Voraussichtliche Aufstellung laut bundesliga.com, kann sich bis zum Anpfiff ändern." : "Formation und Positionen laut bundesliga.com."}</p>`;
 }
 
-async function preview(m, h, a, colors) {
-  const [fc, elo, der] = await Promise.all([L("forecast.json"), load("elo.json"), L("derived.json")]);
-  const p = fc?.next?.find((x) => x.home === m.home && x.away === m.away)?.p || eloProb(elo, m);
+/* ================================================================ Vorbericht */
+function probBar(p, h, a, colors) {
+  const seg = (v, bg) => `<div style="width:${v}%;background:${bg};color:${txtOn(bg)}">${v >= 9 ? v + "%" : ""}</div>`;
+  return `<div class="probbar big">${seg(p[0], colors[0])}${seg(p[1], "#56636f")}${seg(p[2], colors[1])}</div>
+    <div class="probleg"><span><b>${p[0]}%</b> Sieg ${esc(h.short)}</span><span><b>${p[1]}%</b> Remis</span><span><b>${p[2]}%</b> Sieg ${esc(a.short)}</span></div>`;
+}
+// Spiele eines Teams (alle Wettbewerbe) aus public/data/hist/<id>.json, ergänzt um die aktuelle Liga-Saison
+// Zeile: [Datum, Wettbewerb, HeimId, GastId, HeimTore, GastTore, SpielId, Elfmeterschießen]
+async function histOf(tid, matches) {
+  const f = await load(`hist/${tid}.json`);
+  const by = new Map();
+  for (const g of f?.g || []) by.set(g[6] || g[0] + g[2] + g[3], g);
+  for (const m of matches || []) if (m.finished && m.hg != null && (m.hid === tid || m.aid === tid)) by.set(m.id, [m.kickoff.slice(0, 10), league().name, m.hid, m.aid, m.hg, m.ag, m.id, null]);
+  return { f, games: [...by.values()].sort((x, y) => x[0].localeCompare(y[0])), names: f?.t || {} };
+}
+const resOf = (g, tid) => { const my = g[2] === tid ? g[4] : g[5], op = g[2] === tid ? g[5] : g[4]; if (my !== op) return my > op ? "W" : "L"; if (g[7]) { const [x, y] = g[7].split(":").map(Number); return (g[2] === tid ? x > y : y > x) ? "W" : "L"; } return "D"; };
+const resOf90 = (g, tid) => { const my = g[2] === tid ? g[4] : g[5], op = g[2] === tid ? g[5] : g[4]; return my > op ? "W" : my < op ? "L" : "D"; };
+const dDate = (s) => new Date(s + "T12:00:00").toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "2-digit" });
+const seasonOf = (s) => { const y = +s.slice(0, 4), mo = +s.slice(5, 7); const st = mo >= 7 ? y : y - 1; return `${String(st).slice(2)}/${String(st + 1).slice(2)}`; };
+const isLeague = (c) => /liga|league$|serie [ab]|ligue [12]|championship|premier/i.test(c || "") && !/champions|europa|conference|nations/i.test(c || "");
+const COMP_SHORT = { "Bundesliga": "BL", "2. Bundesliga": "2. BL", "DFB-Pokal": "Pokal", "Champions League": "CL", "Europa League": "EL", "Conference League": "ECL", "Premier League": "PL", "La Liga": "LaLiga", "Serie A": "Serie A", "Ligue 1": "Ligue 1", "Supercup": "Supercup" };
+const compShort = (c) => COMP_SHORT[c] || c || "";
+
+async function vorbericht(m, h, a, colors, teams, matches, done) {
+  const [fc, elo, der, H, A] = await Promise.all([L("forecast.json"), load("elo.json"), L("derived.json"), histOf(m.hid, matches), histOf(m.aid, matches)]);
+  const cut = m.kickoff.slice(0, 10);
+  const hn = h.short || h.name, an = a.short || a.name;
+  let out = "";
+
+  // Prognose (nur vor dem Spiel)
+  if (!done) {
+    const p = fc?.next?.find((x) => x.home === m.home && x.away === m.away)?.p || eloProb(elo, m);
+    if (p) out += `<div class="h">Prognose</div><div class="card">${probBar(p, h, a, colors)}</div>`;
+  }
+
+  // Direkter Vergleich
+  const pair = new Map();
+  for (const g of [...H.games, ...A.games]) if (((g[2] === m.hid && g[3] === m.aid) || (g[2] === m.aid && g[3] === m.hid)) && g[0] < cut && g[6] !== m.id) pair.set(g[6] || g[0] + g[2], g);
+  const all = [...pair.values()].sort((x, y) => y[0].localeCompare(x[0]));
+  const filt = S.h2hF === "liga" ? all.filter((g) => isLeague(g[1])) : S.h2hF === "heim" ? all.filter((g) => g[2] === m.hid) : all;
+  const since = H.f?.from || A.f?.from;
+  out += `<div class="h">Direkter Vergleich</div>
+    <div class="toggle" style="margin-bottom:10px">${[["alle", "Alle Wettbewerbe"], ["liga", "Nur Liga"], ["heim", `Nur bei ${esc(hn)}`]].map(([k, l]) => `<button class="${(S.h2hF || "alle") === k ? "on" : ""}" data-h2hf="${k}">${l}</button>`).join("")}</div>`;
+  if (!filt.length) {
+    out += `<div class="card muted small">${H.f || A.f ? `Keine Duelle${since ? ` seit ${since}` : ""} gefunden.` : "Die Vereinshistorie wird gerade aufgebaut und ist nach dem nächsten Datenlauf da."}</div>`;
+  } else {
+    let w = 0, d = 0, l = 0, gh = 0, ga = 0;
+    for (const g of filt) { const r = resOf90(g, m.hid); r === "W" ? w++ : r === "D" ? d++ : l++; gh += g[2] === m.hid ? g[4] : g[5]; ga += g[2] === m.hid ? g[5] : g[4]; }
+    const n = filt.length;
+    out += `<div class="card h2h">
+      <div class="h2hbig"><div>${crest(h, "lg2")}<b style="color:${colors[0]}">${w}</b><span>Siege</span></div><div><b class="dim">${d}</b><span>Remis</span></div><div>${crest(a, "lg2")}<b style="color:${colors[1]}">${l}</b><span>Siege</span></div></div>
+      <div class="wdl"><i style="flex:${w || 0.001};background:${colors[0]}"></i><i style="flex:${d || 0.001};background:#56636f"></i><i style="flex:${l || 0.001};background:${colors[1]}"></i></div>
+      <div class="h2hsub"><span><b>${n}</b> Duelle${since ? ` seit ${since}` : ""}</span><span>Tore <b>${gh}:${ga}</b></span><span>Ø <b>${f1((gh + ga) / n)}</b> pro Spiel</span></div></div>`;
+    const row = (g) => {
+      const hw = g[4] > g[5], aw = g[5] > g[4], th = teams[g[2]] || { short: H.names[g[2]] || A.names[g[2]] }, ta = teams[g[3]] || { short: H.names[g[3]] || A.names[g[3]] };
+      const inLg = matches.some((x) => x.id === g[6]);
+      return `<${inLg ? `a href="#/${S.lg}/spiel/${g[6]}"` : "div"} class="li h2hrow ${inLg ? "tap" : ""}"><span class="d"><span>${dDate(g[0])}</span><span class="tiny dim ell">${esc(compShort(g[1]))}</span></span>
+        <span class="t r ell ${hw ? "b" : ""}">${esc(th.short || "")}</span><span class="sc ${resOf(g, m.hid)}">${g[4]}:${g[5]}${g[7] ? `<small>i.E. ${g[7]}</small>` : ""}</span><span class="t ell ${aw ? "b" : ""}">${esc(ta.short || "")}</span></${inLg ? "a" : "div"}>`;
+    };
+    const first = filt.slice(0, 6), rest = filt.slice(6);
+    out += `<div class="h">Letzte Duelle</div><div class="card tight list">${first.map(row).join("")}</div>` +
+      (rest.length ? fold("h2hall", `Alle ${filt.length} Duelle`, "", `<div class="list">${rest.map(row).join("")}</div>`) : "");
+  }
+
+  // Fakten
+  const facts = h2hFacts(all, m, hn, an).concat(seasonFacts(der, m, hn, an));
+  if (facts.length) out += `<div class="h">Auffällig</div><div class="card tight list facts">${facts.slice(0, 9).map((f) => `<div class="li"><span class="fi">${f[0]}</span><span class="grow">${f[1]}</span></div>`).join("")}</div>`;
+
+  // Form in allen Wettbewerben
+  const formCard = (T, t, tid, c) => {
+    const gs = T.games.filter((g) => g[0] < cut && g[6] !== m.id).slice(-6).reverse();
+    if (!gs.length) return "";
+    return `<div class="card tight list"><div class="li" style="gap:10px">${crest(t, "sm")}<b class="grow ell">${esc(t.short || t.name)}</b>${formHtml(gs.slice().reverse().map((g) => resOf(g, tid)), 6)}</div>
+      ${gs.map((g) => { const home = g[2] === tid, oid = home ? g[3] : g[2], o = teams[oid] || { short: T.names[oid] || "?" }; const inLg = matches.some((x) => x.id === g[6]);
+        return `<${inLg ? `a href="#/${S.lg}/spiel/${g[6]}"` : "div"} class="li frow ${inLg ? "tap" : ""}"><span class="tiny dim" style="width:58px">${dDate(g[0])}</span><span class="tiny muted ell" style="width:54px">${esc(compShort(g[1]))}</span>
+          <span class="grow ell small">${home ? "" : "@ "}${esc(o.short || o.name || "")}</span><span class="sc ${resOf(g, tid)}">${home ? g[4] : g[5]}:${home ? g[5] : g[4]}${g[7] ? "*" : ""}</span></${inLg ? "a" : "div"}>`; }).join("")}</div>`;
+  };
+  const fH = formCard(H, h, m.hid), fA = formCard(A, a, m.aid);
+  if (fH || fA) out += `<div class="h">Form · alle Wettbewerbe</div>${fH}${fA}<p class="note">* nach Elfmeterschießen</p>`;
+
+  // Saisonvergleich (Liga)
   const e = elo?.[S.lg] || [];
   const eh = e.find((x) => x.team === m.home), ea = e.find((x) => x.team === m.away);
   const th = der?.teams?.[m.home], ta = der?.teams?.[m.away];
-  const form = (t) => (t?.results || []).slice(-5).map((r) => `<i class="${r.res}">${{ W: "S", D: "U", L: "N" }[r.res]}</i>`).join("");
-  let out = "";
-  if (p) out += `<div class="h">Prognose</div><div class="card"><div class="probbar"><div style="width:${p[0]}%;background:${colors[0]};color:${txtOn(colors[0])}">${p[0]}%</div><div style="width:${p[1]}%;background:#56636f;color:#fff">${p[1]}%</div><div style="width:${p[2]}%;background:${colors[1]};color:${txtOn(colors[1])}">${p[2]}%</div></div>
-    <div class="row small muted" style="justify-content:space-between;margin-top:6px"><span>Sieg ${esc(h.short)}</span><span>Remis</span><span>Sieg ${esc(a.short)}</span></div></div>`;
-  out += `<div class="h">Vergleich</div><div class="card tight list">
-    <div class="kv"><span class="v" style="width:96px;text-align:left"><span class="form">${form(th)}</span></span><span class="k" style="text-align:center">Form</span><span class="v" style="width:96px"><span class="form">${form(ta)}</span></span></div>
-    ${[["Elo", eh?.elo, ea?.elo], ["Punkte letzte 5", th?.form5?.pts, ta?.form5?.pts], ["Tore letzte 5", th?.form5 && `${th.form5.gf}:${th.form5.ga}`, ta?.form5 && `${ta.form5.gf}:${ta.form5.ga}`],
-      ["Heim / Auswärts (S-U-N)", th && `${th.home[0]}-${th.home[1]}-${th.home[2]}`, ta && `${ta.away[0]}-${ta.away[1]}-${ta.away[2]}`]]
-      .map(([k, x, y]) => `<div class="kv"><span class="v" style="width:96px;text-align:left">${x ?? "–"}</span><span class="k" style="text-align:center">${k}</span><span class="v" style="width:96px">${y ?? "–"}</span></div>`).join("")}</div>`;
+  const tbl = computeTable(matches.filter((x) => x.kickoff < m.kickoff), teams);
+  const ph = tbl.find((r) => r.id === m.hid), pa = tbl.find((r) => r.id === m.aid);
+  const kv = (k, x, y) => `<div class="kv"><span class="v" style="width:96px;text-align:left">${x ?? "–"}</span><span class="k" style="text-align:center">${k}</span><span class="v" style="width:96px">${y ?? "–"}</span></div>`;
+  out += `<div class="h">Saison im Vergleich</div><div class="card tight list">
+    ${ph && pa ? kv("Tabellenplatz", `${ph.pos}. (${ph.pts} P.)`, `${pa.pos}. (${pa.pts} P.)`) : ""}
+    ${kv("Elo", eh?.elo, ea?.elo)}${kv("Punkte letzte 5", th?.form5?.pts, ta?.form5?.pts)}${kv("Tore letzte 5", th?.form5 && `${th.form5.gf}:${th.form5.ga}`, ta?.form5 && `${ta.form5.gf}:${ta.form5.ga}`)}
+    ${kv("Heim / Auswärts (S-U-N)", th && `${th.home[0]}-${th.home[1]}-${th.home[2]}`, ta && `${ta.away[0]}-${ta.away[1]}-${ta.away[2]}`)}</div>`;
+
+  // Entwicklung der letzten Jahre
+  out += seasonsChart(H.f, A.f, h, a, colors);
   return out;
 }
+
+function h2hFacts(all, m, hn, an) {
+  // all: Duelle vor dem Spiel, neueste zuerst
+  const F = [];
+  if (!all.length) return F;
+  const N = (tid) => (tid === m.hid ? hn : an), other = (tid) => (tid === m.hid ? m.aid : m.hid);
+  const last = all[0];
+  for (const tid of [m.hid, m.aid]) {
+    let unb = 0, wl = 0, ws = 0;
+    for (const g of all) { if (resOf90(g, tid) !== "L") unb++; else break; }
+    for (const g of all) { if (resOf90(g, tid) !== "W") wl++; else break; }
+    for (const g of all) { if (resOf90(g, tid) === "W") ws++; else break; }
+    if (ws >= 3) F.push(["🔥", `<b>${esc(N(tid))}</b> hat die letzten <b>${ws}</b> Duelle alle gewonnen.`]);
+    else if (unb >= 4 && unb > ws) F.push(["🛡️", `<b>${esc(N(tid))}</b> ist seit <b>${unb}</b> Duellen gegen ${esc(N(other(tid)))} ungeschlagen.`]);
+    if (wl >= 4) {
+      const lw = all.find((g) => resOf90(g, tid) === "W");
+      F.push(["⏳", `<b>${esc(N(tid))}</b> wartet seit <b>${wl}</b> Duellen auf einen Sieg${lw ? ` – zuletzt am ${dDate(lw[0])} (${lw[4]}:${lw[5]}, ${esc(compShort(lw[1]))})` : all.length === wl ? ` – noch nie gewonnen seit ${seasonOf(all[all.length - 1][0])}` : ""}.`]);
+    }
+  }
+  // Höchste Siege
+  for (const tid of [m.hid, m.aid]) {
+    const best = all.filter((g) => resOf90(g, tid) === "W").sort((x, y) => Math.abs(y[4] - y[5]) - Math.abs(x[4] - x[5]) || y[0].localeCompare(x[0]))[0];
+    if (best && Math.abs(best[4] - best[5]) >= 3) F.push(["💥", `Höchster Sieg von <b>${esc(N(tid))}</b>: ${best[4]}:${best[5]} am ${dDate(best[0])} (${esc(compShort(best[1]))}).`]);
+  }
+  // Heimbilanz des Gastgebers
+  const hg = all.filter((g) => g[2] === m.hid);
+  if (hg.length >= 3) {
+    const w = hg.filter((g) => g[4] > g[5]).length, d = hg.filter((g) => g[4] === g[5]).length;
+    F.push(["🏟️", `Zuhause gegen ${esc(an)}: <b>${w}</b> Siege, <b>${d}</b> Remis, <b>${hg.length - w - d}</b> Niederlagen für ${esc(hn)}.`]);
+  }
+  // Tore in den letzten 10 Duellen
+  const l10 = all.slice(0, 10);
+  if (l10.length >= 4) {
+    const btts = l10.filter((g) => g[4] && g[5]).length, o25 = l10.filter((g) => g[4] + g[5] > 2).length;
+    F.push(["⚽", `In <b>${o25}</b> der letzten ${l10.length} Duelle fielen mehr als 2 Tore, in <b>${btts}</b> trafen beide Teams.`]);
+  }
+  // Pokal / Europa
+  const cups = all.filter((g) => !isLeague(g[1]));
+  if (cups.length) {
+    const byC = {}; cups.forEach((g) => (byC[g[1]] = (byC[g[1]] || 0) + 1));
+    F.push(["🏆", `Außerhalb der Liga trafen sie <b>${cups.length}</b>-mal aufeinander (${Object.entries(byC).map(([c, n]) => `${esc(c)} ${n}×`).join(", ")}), zuletzt am ${dDate(cups[0][0])}: ${cups[0][4]}:${cups[0][5]}${cups[0][7] ? ` (i.E. ${cups[0][7]})` : ""}.`]);
+  }
+  // Häufigstes Ergebnis
+  const cnt = {}; all.forEach((g) => { const k = g[2] === m.hid ? `${g[4]}:${g[5]}` : `${g[5]}:${g[4]}`; cnt[k] = (cnt[k] || 0) + 1; });
+  const top = Object.entries(cnt).sort((x, y) => y[1] - x[1])[0];
+  if (top && top[1] >= 3) F.push(["🔁", `Häufigstes Ergebnis aus Sicht von ${esc(hn)}: <b>${top[0]}</b> (${top[1]}-mal).`]);
+  if (last) F.push(["🕘", `Letztes Duell: ${dDate(last[0])}, ${esc(compShort(last[1]))}, ${last[2] === m.hid ? esc(hn) : esc(an)} – ${last[2] === m.hid ? esc(an) : esc(hn)} <b>${last[4]}:${last[5]}</b>${last[7] ? ` (i.E. ${last[7]})` : ""}.`]);
+  return F;
+}
+
+// Saisonwerte, bei denen ein Team zu den Top 3 (oder Letzten) der Liga gehört
+const SEASON_FACTS = [
+  ["ptsLostFromLead", "Punkte nach Führung verspielt", 1, "😬"], ["ptsFromBehind", "Punkte nach Rückstand geholt", 0, "💪"],
+  ["cleanSheets", "Spiele ohne Gegentor", 0, "🧤"], ["failedToScore", "Spiele ohne eigenes Tor", 1, "🚫"],
+  ["lateGoals", "Tore ab der 76. Minute", 0, "⏱️"], ["lateConceded", "Gegentore ab der 76. Minute", 1, "⏱️"],
+  ["btts", "Spiele, in denen beide Teams trafen", 0, "⚽"], ["firstGoal", "Spiele mit dem 1:0", 0, "1️⃣"],
+];
+function seasonFacts(der, m, hn, an) {
+  const T = der?.teams; if (!T) return [];
+  const all = Object.entries(T), F = [];
+  for (const [team, nm] of [[m.home, hn], [m.away, an]]) {
+    const me = T[team]; if (!me) continue;
+    const st = me.streak;
+    if (st?.len >= 3) F.push(["📈", `<b>${esc(nm)}</b> hat in der Liga ${st.len}-mal in Folge ${{ W: "gewonnen", D: "remis gespielt", L: "verloren" }[st.type]}.`]);
+    for (const [k, l, bad, ic] of SEASON_FACTS) {
+      if (me[k] == null) continue;
+      const rk = 1 + all.filter(([, x]) => (x[k] ?? -1) > me[k]).length;
+      if (rk <= (k === "ptsLostFromLead" ? 3 : 2) && me[k] > 0) F.push([ic, `<b>${esc(nm)}</b>: <b>${me[k]}</b> ${l} – ${rk === 1 ? "<b>Liga-Höchstwert</b>" : `Platz ${rk} der Liga`}.`]);
+    }
+  }
+  return F;
+}
+
+function seasonsChart(fh, fa, h, a, colors) {
+  const sh = fh?.seasons || {}, sa = fa?.seasons || {};
+  const years = [...new Set([...Object.keys(sh), ...Object.keys(sa)])].sort().slice(-12);
+  if (years.length < 2) return "";
+  const W = 340, H = 170, top = 14, bot = 22, n1 = 20;
+  const y2 = (s) => (!s ? null : s.tier === 1 ? s.pos : n1 + s.pos); // 2. Liga unter der 1. Liga
+  const maxY = Math.max(20, ...years.flatMap((y) => [y2(sh[y]), y2(sa[y])]).filter(Boolean));
+  const X = (i) => 22 + (i / (years.length - 1)) * (W - 44), Y = (v) => top + ((v - 1) / (maxY - 1)) * (H - top - bot);
+  const line = (src, c) => {
+    let d = "", dots = "";
+    years.forEach((y, i) => { const v = y2(src[y]); if (v == null) { d += " "; return; } d += `${d.trim() && !d.endsWith(" ") ? "L" : "M"}${X(i)},${Y(v)}`; dots += `<circle cx="${X(i)}" cy="${Y(v)}" r="3.5" fill="${c}"/><text x="${X(i)}" y="${Y(v) - 7}" text-anchor="middle" font-size="9" font-weight="700" fill="${c}">${src[y].pos}</text>`; });
+    return `<path d="${d.replace(/ /g, "")}" fill="none" stroke="${c}" stroke-width="2.2"/>${dots}`;
+  };
+  const tier2 = maxY > n1 ? `<rect x="0" y="${Y(n1 + 0.5)}" width="${W}" height="${H - bot - Y(n1 + 0.5)}" fill="#ffffff08"/><text x="4" y="${Y(n1 + 0.5) + 11}" font-size="9" fill="#8696a5">2. Liga</text>` : "";
+  const labels = years.map((y, i) => (i % 2 === years.length % 2 || years.length <= 7 ? `<text x="${X(i)}" y="${H - 6}" text-anchor="middle" font-size="9" fill="#8696a5">${String(y).slice(2)}/${String(+y + 1).slice(2)}</text>` : "")).join("");
+  const rows = years.slice().reverse().slice(0, 8).map((y) => { const c = (s) => (s ? `${s.pos}.${s.tier === 2 ? ` <span class="tiny dim">${esc(s.lg)}</span>` : ""}<span class="tiny muted"> ${s.pts} P.</span>` : `<span class="dim">–</span>`);
+    return `<div class="kv"><span class="v" style="width:118px;text-align:left">${c(sh[y])}</span><span class="k" style="text-align:center">${String(y).slice(2)}/${String(+y + 1).slice(2)}</span><span class="v" style="width:118px">${c(sa[y])}</span></div>`; }).join("");
+  return `<div class="h">Die letzten Jahre</div><div class="card"><svg viewBox="0 0 ${W} ${H}" class="chart" style="height:auto">${tier2}<line x1="0" x2="${W}" y1="${Y(1)}" y2="${Y(1)}" stroke="#ffffff10"/>${line(sh, colors[0])}${line(sa, colors[1])}${labels}</svg>
+    <div class="legend"><span><i style="background:${colors[0]}"></i>${esc(h.short)}</span><span><i style="background:${colors[1]}"></i>${esc(a.short)}</span><span>Abschlussplatz je Saison</span></div></div>
+    <div class="card tight list">${rows}</div>`;
+}
+
 function eloProb(elo, m) {
   const e = elo?.[S.lg] || [];
   const rh = e.find((x) => x.team === m.home)?.elo, ra = e.find((x) => x.team === m.away)?.elo;
@@ -1342,7 +1518,7 @@ async function vMehr() {
   return facts + lex + `<div class="h">Datenstand</div><div class="card tight list">${src || `<div class="kv muted">Noch keine Daten</div>`}</div>
     <div class="h">Woher die Daten kommen</div><div class="card small" style="line-height:1.6">Spiele, Aufstellungen, Spielstatistiken, Kader und Schüsse: ESPN.<br>Bundesliga-Laufdaten, offizielles xG und Formationen: bundesliga.com.<br>Schlagzeilen: RSS-Feeds von kicker, Sportschau, 11FREUNDE, BBC und ESPN.<br>xG, xA, xPts: eigenes Modell, trainiert auf 6.400 Schüssen aus StatsBomb Open Data.<br>Marktwerte und Fotos: Transfermarkt-Datensatz von dcaribou (Stand Juni 2026).<br>Zweikämpfe, Kopfballduelle und Tacklings: StatsHub, täglich über Claude abgerufen.<br>Zweitmeinung bei den Prognosen: football-charts.com.<br>Elo, Prognosen, Serien: eigene Berechnung.</div>
     <div class="h">Daten holen (FotMob, Sofascore)</div><a class="card tap" style="display:block" href="upload.html"><b style="color:var(--accent)">GitHub-Schlüssel für den Knopf eintragen →</b><div class="small muted" style="margin-top:4px">Einmalig, damit der Knopf die Daten selbst speichern kann.</div></a><a class="card tap" style="display:block" href="import.html"><b style="color:var(--accent)">Daten holen →</b><div class="small muted" style="margin-top:4px">Lesezeichen, mit dem du Statistikseiten selbst an Statz übergibst.</div></a>
-    <div class="h">Version</div><div class="card small">App-Stand 16.12. 20:30 UTC</div>
+    <div class="h">Version</div><div class="card small">App-Stand 16.12. 21:00 UTC</div>
     <div class="h">Als App installieren</div>${isApp() ? `<div class="card small">✓ Statz läuft als App, ohne Browser-Leiste.</div>` : `${installPrompt ? `<button class="card tap" style="width:100%;text-align:center;font-weight:800;color:var(--accent)" data-install>Statz als App installieren</button>` : ""}<div class="card small" style="line-height:1.6">Dann liegt Statz als eigenes Symbol auf dem Startbildschirm und öffnet sich ohne Chrome-Leiste.<br><b>Android:</b> in Chrome oben rechts auf ⋮ tippen, dann „App installieren“ (oder „Zum Startbildschirm hinzufügen“ → „Installieren“).<br><b>iPhone:</b> in Safari auf Teilen tippen, dann „Zum Home-Bildschirm“.</div>`}`;
 }
 
@@ -1541,7 +1717,7 @@ function swipeFx(dir) {
 }
 /* ================================================================ Events */
 document.addEventListener("click", (e) => {
-  const t = e.target.closest("[data-rkp90],[data-rkasc],[data-rkpos],[data-rkworld],[data-cmppos],[data-statjump],[data-statjumpt],[data-newsteam],[data-go],[data-lg],[data-md],[data-tbl],[data-formn],[data-ttab],[data-tgrp],[data-mtab],[data-pp90],[data-cmpw],[data-tview],[data-sp90],[data-skind],[data-ptab],[data-pick],[data-pickplayer],[data-clearpicks],[data-back]");
+  const t = e.target.closest("[data-rkp90],[data-rkasc],[data-rkpos],[data-rkworld],[data-cmppos],[data-statjump],[data-statjumpt],[data-newsteam],[data-go],[data-lg],[data-md],[data-tbl],[data-formn],[data-ttab],[data-tgrp],[data-mtab],[data-h2hf],[data-pp90],[data-cmpw],[data-tview],[data-sp90],[data-skind],[data-ptab],[data-pick],[data-pickplayer],[data-clearpicks],[data-back]");
   if (!t) return;
   const d = t.dataset;
   if (d.pick) { e.preventDefault(); e.stopPropagation(); const i = S.picks.indexOf(d.pick); if (i >= 0) S.picks.splice(i, 1); else S.picks = [...S.picks.slice(-1), d.pick]; return render(); }
@@ -1562,6 +1738,7 @@ document.addEventListener("click", (e) => {
   else if (d.rkpos) S.rkPos = d.rkpos === "true";
   else if (d.rkworld) S.rkWorld = d.rkworld === "true";
   else if (d.mtab) S.matchTab = d.mtab;
+  else if (d.h2hf) S.h2hF = d.h2hf;
   else if (d.pp90) S.playerP90 = d.pp90 === "true";
   else if (d.cmpw) S.cmpWorld = d.cmpw === "true";
   else if (d.cmppos) S.cmpPos = d.cmppos === "true";

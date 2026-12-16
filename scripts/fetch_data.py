@@ -28,6 +28,7 @@ import blcom  # noqa: E402
 import news  # noqa: E402
 import blmatch  # noqa: E402
 import fcharts  # noqa: E402
+import history  # noqa: E402
 
 DATA = Path(__file__).resolve().parent.parent / "public" / "data"
 UA = {"User-Agent": "Mozilla/5.0 (private sportstats app)"}
@@ -387,12 +388,13 @@ SOURCES = {
     "news": lambda s: news.run(DATA, write, LEAGUES),
     "blmatch": lambda s: blmatch.run(DATA, write),
     "fcharts": lambda s: fcharts.run(DATA, write, LEAGUES),
+    "history": lambda s: history.run(DATA, write, s),
     "apifootball_probe": lambda s: apifootball.probe(s, write),
     # Understat und ClubElo sperren Server von GitHub Actions aus, deshalb nicht im Standardlauf.
     "understat": lambda s: fetch_understat(s),
     "clubelo": lambda s: fetch_clubelo(),
 }
-DEFAULT = ["espn", "elo", "derive", "clubinfo", "blcom", "blmatch", "news", "fcharts"]
+DEFAULT = ["espn", "elo", "derive", "clubinfo", "blcom", "blmatch", "news", "fcharts", "history"]
 
 
 def main(selected: list[str]) -> int:
