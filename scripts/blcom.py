@@ -27,6 +27,25 @@ def probe(season: int, write) -> dict:
     i = html.find("Laufdistanz")
     out["snippet"] = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html[i:i + 6000]))[:1500]
     m = re.search(r'<script id="(?:serverApp-state|ng-state)"[^>]*>(.*?)</script>', html, re.S)
-    out["state"] = m.group(1)[:3000] if m else None
+    out["state"] = None
+    if m:
+        import json as _j
+        raw = m.group(1).replace("&q;", '"').replace("&a;", "&").replace("&s;", "'").replace("&l;", "<").replace("&g;", ">")
+        try:
+            st = _j.loads(raw)
+        except Exception as e:  # noqa: BLE001
+            out["stateErr"] = str(e); st = None
+        found = []
+        def walk(o, path):
+            if isinstance(o, list) and len(o) >= 10 and all(isinstance(x, dict) for x in o[:3]):
+                found.append({"path": path, "n": len(o), "first": _j.dumps(o[0], ensure_ascii=False)[:1500], "last": _j.dumps(o[-1], ensure_ascii=False)[:300]})
+            if isinstance(o, dict):
+                for k, v in o.items(): walk(v, path + "/" + str(k)[:80])
+            elif isinstance(o, list):
+                for i, v in enumerate(o[:3]): walk(v, path + f"[{i}]")
+        if st is not None:
+            walk(st, "")
+            out["topkeys"] = [str(k)[:120] for k in st.keys()] if isinstance(st, dict) else None
+        out["lists"] = found[:15]
     write("bl_probe.json", out)
     return {"status": out["status"], "links": len(out["links"]), "ngState": out["ngState"]}
