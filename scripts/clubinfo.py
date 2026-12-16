@@ -26,7 +26,23 @@ UA = {"User-Agent": "StatzApp/1.0 (private football stats app; https://github.co
 _s = requests.Session()
 _s.headers.update(UA)
 MAX_AGE_DAYS = 7
-VERSION = 2
+VERSION = 3
+# Feste Wikipedia-Titel (de), wo die Suche danebenliegt. Schlüssel: Kurzname aus teams.json
+CLUB_TITLES = {"Deportivo": "Deportivo La Coruña", "Inter": "Inter Mailand", "Genoa": "CFC Genua 1893",
+               "Napoli": "SSC Neapel", "Sassuolo": "US Sassuolo Calcio", "Torino": "FC Turin",
+               "Venezia": "Venezia FC", "Auxerre": "AJ Auxerre"}
+STADIUM_TITLES = {"Fiorentina": "Stadio Artemio Franchi", "Monza": "Stadio Brianteo", "Augsburg": "WWK-Arena",
+                  "Hull": "MKM Stadium", "Racing": "Estadio El Sardinero", "Bologna": "Stadio Renato Dall’Ara"}
+
+
+def fixed(title: str | None) -> dict | None:
+    if not title:
+        return None
+    try:
+        return wiki_summary("de", title)
+    except Exception as e:  # noqa: BLE001
+        print(f"[hinweis] Wikipedia '{title}': {e}")
+        return None
 
 
 def jget(url: str, params: dict | None = None):
@@ -153,13 +169,13 @@ def run_league(slug: str, data: Path, write) -> dict:
         entry = {"v": VERSION, "checked": datetime.now(timezone.utc).isoformat(timespec="seconds"), "attendance": {"avg": round(sum(att[tid]) / len(att[tid])), "max": max(att[tid]), "games": len(att[tid])} if att[tid] else None}
         club = prev.get("club") if prev.get("v") == VERSION else None
         if not club:
-            club = lookup([t["name"], t["short"]], "Fußballverein")
+            club = fixed(CLUB_TITLES.get(t["short"])) or lookup([t["name"], t["short"]], "Fußballverein")
             if club:
                 club.update({k: v for k, v in wikidata_facts(club.get("qid")).items() if k == "founded"})
         entry["club"] = club
         stadium = prev.get("stadium") if prev.get("v") == VERSION and (prev.get("stadium") or {}).get("name") == venue else None
         if not stadium and venue:
-            s = lookup([venue, f"{venue} {cities.get(venue) or ''}".strip()], "Stadion") or {}
+            s = fixed(STADIUM_TITLES.get(t["short"])) or lookup([venue, f"{venue} {cities.get(venue) or ''}".strip()], "Stadion") or {}
             s.update({k: v for k, v in wikidata_facts(s.get("qid")).items() if k in ("capacity", "opened")})
             stadium = {**s, "name": venue, "city": cities.get(venue)}
         entry["stadium"] = stadium
