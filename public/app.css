@@ -349,6 +349,17 @@ body { font-size: 16px; }
 .tbl th { cursor: pointer; user-select: none; }
 .tbl th.s-desc::after { content: " ▼"; color: var(--accent); font-size: 9px; }
 .tbl th.s-asc::after { content: " ▲"; color: var(--accent); font-size: 9px; }
+/* ---------- Ranglisten zu einzelnen Werten ---------- */
+[data-rk] { cursor: pointer; }
+.kv[data-rk]::after { content: "›"; color: var(--dim, #6b7884); font-size: 20px; line-height: 1; margin-left: -4px; flex: none; }
+.kpi[data-rk]:active, .kv[data-rk]:active { background: #ffffff10; }
+.rkn { width: 28px; flex: none; text-align: center; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; }
+.rkrow.me { background: color-mix(in srgb, var(--accent) 16%, transparent); box-shadow: inset 3px 0 0 var(--accent); }
+.rkrow.me .rkn { color: var(--accent); }
+.rkhead { border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); }
+.rkctl { flex-wrap: wrap; gap: 8px; }
+.rkctl .toggle { flex: none; }
+.pizza svg a { cursor: pointer; }
 
 /* ---------- Start-Animation ---------- */
 #splash { position: fixed; inset: 0; z-index: 999; background: var(--bg); display: grid; place-items: center; transition: opacity .5s ease; }
