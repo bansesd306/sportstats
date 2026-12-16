@@ -3,6 +3,8 @@
    Holt die Spieler- und Team-Statistiklisten der Top-5-Ligen (dieselben Daten, die die Seite
    beim Durchblättern lädt) und packt sie in eine Datei zum Herunterladen. */
 (async () => {
+  const P_STATS = "goals goal_assist _goals_and_goal_assist rating mins_played_goal goals_per_90 expected_goals expected_goals_per_90 expected_goalsontarget ontarget_scoring_att total_scoring_att touches_in_opp_box accurate_pass big_chance_created total_att_assist accurate_long_balls expected_assists expected_assists_per_90 _expected_goals_and_expected_assists_per_90 won_contest big_chance_missed penalty_won won_tackle interception effective_clearance outfielder_block penalty_conceded poss_won_att_3rd clean_sheet save_percentage saves goals_prevented goals_conceded fouls yellow_card red_card".split(" ");
+  const T_STATS = "rating_team goals_team_match goals_conceded_team_match possession_percentage_team clean_sheet_team expected_goals_team expected_goals_conceded_team ontarget_scoring_att_team big_chance_team big_chance_missed_team accurate_pass_team accurate_long_balls_team accurate_cross_team penalty_won_team touches_in_opp_box_team corner_taken_team interception_team won_tackle_team effective_clearance_team poss_won_att_3rd_team saves_team penalty_conceded_team fk_foul_lost_team total_yel_card_team total_red_card_team".split(" ");
   const LEAGUES = [[54, "bundesliga", "bl1"], [47, "premier-league", "pl"], [87, "laliga", "laliga"], [55, "serie", "seriea"], [53, "ligue-1", "ligue1"]];
   const old = document.getElementById("statz-box");
   if (old) old.remove();
@@ -18,7 +20,7 @@
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   const log = [];
-  const out = { v: 1, at: new Date().toISOString(), from: location.href, leagues: {}, log, sample: null };
+  const out = { v: 2, at: new Date().toISOString(), from: location.href, leagues: {}, log, sample: null };
   try {
     let build = null;
     try { build = JSON.parse(document.getElementById("__NEXT_DATA__").textContent).buildId; } catch (e) { /* weiter unten */ }
@@ -42,6 +44,18 @@
         // auch die Team-Seite durchsuchen (manche Team-Werte stehen nur dort)
         const html2 = await (await fetch(`/de/leagues/${id}/stats/${slug}/teams`, { credentials: "include" })).text();
         while ((m = re.exec(html2))) found.set(m[2] + "/" + m[3], m[1]);
+        const sid = [...found.values()][0];
+        if (sid) {
+          for (const [kind, first] of [["players", "expected_goals"], ["teams", "rating_team"]]) {
+            try {
+              const h3 = await (await fetch(`/de/leagues/${id}/stats/season/${sid}/${kind}/${first}/${slug}`, { credentials: "include" })).text();
+              while ((m = re.exec(h3))) found.set(m[2] + "/" + m[3], m[1]);
+              for (const mm of h3.matchAll(/"statLinkId":"([a-z0-9_]+)"/g)) if (mm[1] && !found.has(kind + "/" + mm[1]) && /_team$/.test(mm[1]) === (kind === "teams")) found.set(kind + "/" + mm[1], sid);
+            } catch (e) { log.push(`${key} ${kind}: ${e}`); }
+          }
+          P_STATS.forEach((x) => { if (!found.has("players/" + x)) found.set("players/" + x, sid); });
+          T_STATS.forEach((x) => { if (!found.has("teams/" + x)) found.set("teams/" + x, sid); });
+        }
         log.push(`${key}: ${found.size} Listen`);
         out.leagues[key] = { id, players: {}, teams: {} };
         for (const [k, sid] of found) { const [kind, stat] = k.split("/"); jobs.push({ id, slug, key, sid, kind, stat }); }
@@ -68,9 +82,10 @@
         const r = await fetch(url, { credentials: "include" });
         if (!r.ok) throw new Error("HTTP " + r.status);
         const js = await r.json();
-        if (!out.sample) out.sample = JSON.stringify(js).slice(0, 30000);
-        const lists = findLists(js.pageProps || js).sort((a, b) => b.length - a.length);
-        if (lists.length) out.leagues[j.key][j.kind][j.stat] = lists[0].map(pick);
+        if (!out.sample) { const pp = Object.assign({}, js.pageProps || {}); delete pp.faqItems; out.sample = JSON.stringify(pp).slice(0, 20000); }
+        const sd = js.pageProps && js.pageProps.data && js.pageProps.data.statsData;
+        if (Array.isArray(sd)) out.leagues[j.key][j.kind][j.stat] = sd.map((x) => [x.id, x.teamId, x.name, x.statValue && x.statValue.value, x.substatValue && x.substatValue.value, x.position]);
+        else if (findLists(js.pageProps || js).length) out.leagues[j.key][j.kind][j.stat] = findLists(js.pageProps || js).sort((a, b) => b.length - a.length)[0].map(pick);
         else log.push(`leer: ${j.key} ${j.kind} ${j.stat}`);
       } catch (e) { fail++; log.push(`${j.key} ${j.kind} ${j.stat}: ${e.message || e}`); }
       done++;
