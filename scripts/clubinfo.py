@@ -26,6 +26,7 @@ UA = {"User-Agent": "StatzApp/1.0 (private football stats app; https://github.co
 _s = requests.Session()
 _s.headers.update(UA)
 MAX_AGE_DAYS = 7
+VERSION = 2
 
 
 def jget(url: str, params: dict | None = None):
@@ -88,31 +89,46 @@ def wikidata_facts(qid: str | None) -> dict:
     return out
 
 
-def lookup(query: str, must: tuple[str, ...] = ()) -> dict | None:
+KEYWORDS = ("fußball", "football", "stadion", "stadium", "arena", "sportverein", "fútbol", "calcio")
+
+
+def _norm(x: str) -> str:
+    import unicodedata
+    x = unicodedata.normalize("NFKD", x).encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9 ]", " ", x)
+
+
+def _fits(title: str, words: list[str]) -> bool:
+    t = _norm(title)
+    return any(w in t for w in words)
+
+
+def lookup(names: list[str], suffix: str) -> dict | None:
+    """Erst exakter Artikeltitel, dann Suche. Ein Treffer zählt nur, wenn ein markantes Wort
+    aus dem Namen im Titel steht und der Text nach Fußball klingt."""
+    words = sorted({w for n in names for w in _norm(n).split() if len(w) > 3
+                    and w not in ("stadion", "stadium", "arena", "park", "club", "football", "sport", "city", "united")}, key=len, reverse=True)
+    if not words:
+        words = [_norm(names[0]).strip()]
     for lang in ("de", "en"):
-        try:
-            title = wiki_search(lang, query)
-            if not title:
-                continue
-            if must and not any(m.lower() in title.lower() for m in must):
-                # Suchtreffer passt nicht offensichtlich: trotzdem nehmen, wenn der Text Fußball erwähnt
-                s = wiki_summary(lang, title)
-                if s and s.get("extract") and ("Fußball" in s["extract"] or "football" in s["extract"].lower()
-                                                or "Stadion" in s["extract"] or "stadium" in s["extract"].lower()):
-                    return s
-                continue
-            s = wiki_summary(lang, title)
-            if s:
-                return s
-        except Exception as e:  # noqa: BLE001
-            print(f"[hinweis] Wikipedia {lang} '{query}': {e}")
+        for name in names:
+            for get_title in (lambda: name, lambda: wiki_search(lang, f"{name} {suffix}")):
+                try:
+                    title = get_title()
+                    if not title or not _fits(title, words):
+                        continue
+                    s = wiki_summary(lang, title)
+                    if s and s.get("extract") and any(k in s["extract"].lower() for k in KEYWORDS):
+                        return s
+                except Exception as e:  # noqa: BLE001
+                    print(f"[hinweis] Wikipedia {lang} '{name}': {e}")
     return None
 
 
 def run_league(slug: str, data: Path, write) -> dict:
     out_path = data / slug / "clubs.json"
     old = json.loads(out_path.read_text()) if out_path.exists() else {}
-    if old and all(v.get("stadium") and v.get("checked") for v in old.values()):
+    if old and all(v.get("v") == VERSION and v.get("checked") for v in old.values()):
         oldest = min(datetime.fromisoformat(v["checked"]) for v in old.values())
         if (datetime.now(timezone.utc) - oldest).days < MAX_AGE_DAYS:
             return {"übersprungen": "aktuell"}
@@ -134,16 +150,16 @@ def run_league(slug: str, data: Path, write) -> dict:
     for tid, t in teams.items():
         prev = old.get(tid, {})
         venue = venues[tid].most_common(1)[0][0] if venues[tid] else None
-        entry = {"checked": datetime.now(timezone.utc).isoformat(timespec="seconds"), "attendance": {"avg": round(sum(att[tid]) / len(att[tid])), "max": max(att[tid]), "games": len(att[tid])} if att[tid] else None}
-        club = prev.get("club")
+        entry = {"v": VERSION, "checked": datetime.now(timezone.utc).isoformat(timespec="seconds"), "attendance": {"avg": round(sum(att[tid]) / len(att[tid])), "max": max(att[tid]), "games": len(att[tid])} if att[tid] else None}
+        club = prev.get("club") if prev.get("v") == VERSION else None
         if not club:
-            club = lookup(f"{t['name']} Fußballverein", must=(t["short"], t["name"].split()[-1]))
+            club = lookup([t["name"], t["short"]], "Fußballverein")
             if club:
                 club.update({k: v for k, v in wikidata_facts(club.get("qid")).items() if k == "founded"})
         entry["club"] = club
-        stadium = prev.get("stadium") if prev.get("stadium", {}).get("name") == venue else None
+        stadium = prev.get("stadium") if prev.get("v") == VERSION and (prev.get("stadium") or {}).get("name") == venue else None
         if not stadium and venue:
-            s = lookup(f"{venue} Stadion", must=tuple(w for w in venue.split() if len(w) > 3)) or {}
+            s = lookup([venue, f"{venue} {cities.get(venue) or ''}".strip()], "Stadion") or {}
             s.update({k: v for k, v in wikidata_facts(s.get("qid")).items() if k in ("capacity", "opened")})
             stadium = {**s, "name": venue, "city": cities.get(venue)}
         entry["stadium"] = stadium
