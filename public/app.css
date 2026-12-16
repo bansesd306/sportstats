@@ -472,3 +472,9 @@ body.busy::before { opacity: 1; animation: busy 1.1s ease-in-out infinite; }
 .tie .ts { display: flex; flex-direction: column; align-items: center; min-width: 70px; }
 .tie .ts b { font-size: 18px; font-variant-numeric: tabular-nums; }
 .tie .ts small { font-size: 11px; color: var(--muted); }
+.frow { gap: 7px; padding-left: 12px; padding-right: 12px; }
+.frow .hag { width: 22px; height: 22px; flex: none; border-radius: 7px; display: grid; place-items: center; font-size: 11px; font-weight: 800; }
+.frow .hag.hm { background: #ffffff1c; color: var(--text); }
+.frow .hag.aw { border: 1.5px solid #ffffff40; color: var(--muted); }
+.frow .oc { width: 30px; flex: none; display: grid; place-items: center; }
+.frow .on { font-size: 13.5px; font-weight: 600; }

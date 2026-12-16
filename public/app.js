@@ -472,7 +472,7 @@ function crestOf(id, name, teams) {
   const t = teams[id];
   if (t) return crest(t, "md");
   const nm = esc(name || "?");
-  return `<img class="crest md" loading="lazy" referrerpolicy="no-referrer" src="https://a.espncdn.com/i/teamlogos/soccer/500/${esc(id)}.png" alt="${nm}" title="${nm}" onerror="this.outerHTML='<span class=&quot;small muted&quot;>${nm.replace(/'/g, "")}</span>'">`;
+  return `<img class="crest md" loading="lazy" referrerpolicy="no-referrer" src="https://a.espncdn.com/i/teamlogos/soccer/500/${esc(id)}.png" alt="${nm}" title="${nm}" onerror="this.outerHTML='<span class=&quot;crest md&quot;></span>'">`;
 }
 const resOf = (g, tid) => { const my = g[2] === tid ? g[4] : g[5], op = g[2] === tid ? g[5] : g[4]; if (my !== op) return my > op ? "W" : "L"; if (g[7]) { const [x, y] = g[7].split(":").map(Number); return (g[2] === tid ? x > y : y > x) ? "W" : "L"; } return "D"; };
 const resOf90 = (g, tid) => { const my = g[2] === tid ? g[4] : g[5], op = g[2] === tid ? g[5] : g[4]; return my > op ? "W" : my < op ? "L" : "D"; };
@@ -532,9 +532,9 @@ async function vorbericht(m, h, a, colors, teams, matches, done) {
     const gs = T.games.filter((g) => g[0] < cut && g[6] !== m.id).slice(-6).reverse();
     if (!gs.length) return "";
     return `<div class="card tight list"><div class="li" style="gap:10px">${crest(t, "sm")}<b class="grow ell">${esc(t.short || t.name)}</b>${formHtml(gs.slice().reverse().map((g) => resOf(g, tid)), 6)}</div>
-      ${gs.map((g) => { const home = g[2] === tid, oid = home ? g[3] : g[2]; const inLg = matches.some((x) => x.id === g[6]);
-        return `<${inLg ? `a href="#/${S.lg}/spiel/${g[6]}"` : "div"} class="li frow ${inLg ? "tap" : ""}"><span class="tiny dim" style="width:58px">${dDate(g[0])}</span><span class="tiny muted ell" style="width:62px">${esc(compShort(g[1]))}</span>
-          <span class="grow row opp">${home ? "" : `<span class="tiny dim">@</span>`}${crestOf(oid, T.names[oid] || H.names[oid] || A.names[oid], teams)}</span><span class="sc ${resOf(g, tid)}">${home ? g[4] : g[5]}:${home ? g[5] : g[4]}${g[7] ? "*" : ""}</span></${inLg ? "a" : "div"}>`; }).join("")}</div>`;
+      ${gs.map((g) => { const oname = (id) => teams[id]?.short || teams[id]?.name || T.names[id] || H.names[id] || A.names[id] || ""; const home = g[2] === tid, oid = home ? g[3] : g[2]; const inLg = matches.some((x) => x.id === g[6]);
+        return `<${inLg ? `a href="#/${S.lg}/spiel/${g[6]}"` : "div"} class="li frow ${inLg ? "tap" : ""}"><span class="tiny dim" style="width:50px;flex:none">${dDate(g[0])}</span><span class="tiny muted ell" style="width:38px;flex:none">${esc(compShort(g[1]))}</span>
+          <span class="hag ${home ? "hm" : "aw"}" title="${home ? "Heimspiel" : "Auswärtsspiel"}">${home ? "H" : "A"}</span><span class="oc">${crestOf(oid, oname(oid), teams)}</span><span class="grow ell on">${esc(oname(oid))}</span><span class="sc ${resOf(g, tid)}">${home ? g[4] : g[5]}:${home ? g[5] : g[4]}${g[7] ? "*" : ""}</span></${inLg ? "a" : "div"}>`; }).join("")}</div>`;
   };
   const fH = formCard(H, h, m.hid), fA = formCard(A, a, m.aid);
   if (fH || fA) out += `<div class="h">Form · alle Wettbewerbe</div>${fH}${fA}<p class="note">* nach Elfmeterschießen</p>`;
@@ -1781,7 +1781,7 @@ async function vMehr() {
   return facts + lex + `<div class="h">Datenstand</div><div class="card tight list">${src || `<div class="kv muted">Noch keine Daten</div>`}</div>
     <div class="h">Woher die Daten kommen</div><div class="card small" style="line-height:1.6">Spiele, Aufstellungen, Spielstatistiken, Kader und Schüsse: ESPN.<br>Bundesliga-Laufdaten, offizielles xG und Formationen: bundesliga.com.<br>Schlagzeilen: RSS-Feeds von kicker, Sportschau, 11FREUNDE, BBC und ESPN.<br>xG, xA, xPts: eigenes Modell, trainiert auf 6.400 Schüssen aus StatsBomb Open Data.<br>Marktwerte und Fotos: Transfermarkt-Datensatz von dcaribou (Stand Juni 2026).<br>Zweikämpfe, Kopfballduelle und Tacklings: StatsHub, täglich über Claude abgerufen.<br>Zweitmeinung bei den Prognosen: football-charts.com.<br>Elo, Prognosen, Serien: eigene Berechnung.</div>
     <div class="h">Daten holen (FotMob, Sofascore)</div><a class="card tap" style="display:block" href="upload.html"><b style="color:var(--accent)">GitHub-Schlüssel für den Knopf eintragen →</b><div class="small muted" style="margin-top:4px">Einmalig, damit der Knopf die Daten selbst speichern kann.</div></a><a class="card tap" style="display:block" href="import.html"><b style="color:var(--accent)">Daten holen →</b><div class="small muted" style="margin-top:4px">Lesezeichen, mit dem du Statistikseiten selbst an Statz übergibst.</div></a>
-    <div class="h">Version</div><div class="card small">App-Stand 17.12. 00:20 UTC</div>
+    <div class="h">Version</div><div class="card small">App-Stand 17.12. 00:35 UTC</div>
     <div class="h">Als App installieren</div>${isApp() ? `<div class="card small">✓ Statz läuft als App, ohne Browser-Leiste.</div>` : `${installPrompt ? `<button class="card tap" style="width:100%;text-align:center;font-weight:800;color:var(--accent)" data-install>Statz als App installieren</button>` : ""}<div class="card small" style="line-height:1.6">Dann liegt Statz als eigenes Symbol auf dem Startbildschirm und öffnet sich ohne Chrome-Leiste.<br><b>Android:</b> in Chrome oben rechts auf ⋮ tippen, dann „App installieren“ (oder „Zum Startbildschirm hinzufügen“ → „Installieren“).<br><b>iPhone:</b> in Safari auf Teilen tippen, dann „Zum Home-Bildschirm“.</div>`}`;
 }
 
