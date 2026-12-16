@@ -134,9 +134,11 @@ function matchCard(m, teams) {
   const hl = m.finished && m.hg < m.ag, al = m.finished && m.ag < m.hg;
   const red = (n) => (n ? `<span class="redcard"></span>`.repeat(Math.min(n, 3)) : "");
   return `<a class="card match tap" href="#/${S.lg}/spiel/${m.id}">
-    <div class="t" style="justify-content:flex-end;text-align:right"><span class="${hl ? "loser" : ""}">${esc(h.short || h.name)}</span>${red(m.reds?.[0])}${crest(h)}</div>
+    <div class="nm hm"><span class="${hl ? "loser" : ""}">${esc(h.short || h.name)}</span>${red(m.reds?.[0])}</div>
+    <div class="cr">${crest(h)}</div>
     <div class="mid">${mid}</div>
-    <div class="t a"><span class="${al ? "loser" : ""}">${esc(a.short || a.name)}</span>${red(m.reds?.[1])}${crest(a)}</div></a>`;
+    <div class="cr">${crest(a)}</div>
+    <div class="nm a">${red(m.reds?.[1])}<span class="${al ? "loser" : ""}">${esc(a.short || a.name)}</span></div></a>`;
 }
 
 async function vSpiele() {
@@ -667,6 +669,9 @@ async function vSpieler(id) {
 }
 
 /* ================================================================ Statistiken (Ranglisten) */
+const CAT_ICON = { g: '<i class="ic">⚽</i>', ga: '<i class="ic">⚽</i>', headG: '<i class="ic">⚽</i>', penG: '<i class="ic">⚽</i>', a: '<i class="ic">👟</i>', kp: '<i class="ic">👟</i>',
+  sv: '<i class="ic">🧤</i>', cs: '<i class="ic">🧤</i>', savePct: '<i class="ic">🧤</i>', gPrevented: '<i class="ic">🧤</i>', yc: '<span class="yc"></span>', rc: '<span class="rc"></span>',
+  dist: '<i class="ic">🏃</i>', sprints: '<i class="ic">⚡</i>', intRuns: '<i class="ic">⚡</i>', speed: '<i class="ic">⚡</i>', duelsWon: '<i class="ic">💪</i>', duelPct: '<i class="ic">💪</i>', aerialWon: '<i class="ic">💪</i>' };
 const LEADER_CATS = [
   ["g", "Tore"], ["a", "Vorlagen"], ["ga", "Tore + Vorlagen"], ["xg", "xG"], ["npxg", "xG ohne Elfmeter"], ["xa", "xA"], ["xgxa", "xG + xA"], ["gmxg", "Tore minus xG"],
   ["sh", "Schüsse"], ["sot", "Schüsse aufs Tor"], ["kp", "Schussvorlagen"], ["boxSh", "Schüsse im Strafraum"], ["headG", "Kopfballtore"], ["fs", "Gefoult worden"], ["fc", "Fouls"], ["yc", "Gelbe Karten"], ["rc", "Rote Karten"], ["off", "Abseits"],
@@ -711,9 +716,9 @@ async function vStats() {
       const v = pval(p, cat[0], S.statP90);
       return `<div class="li"><span class="dim small" style="width:22px">${i + 1}</span><a class="row grow tap" href="#/${S.lg}/spieler/${p.id}" style="gap:10px;min-width:0">${photo(p)}<span class="grow"><div class="ell" style="font-weight:600;font-size:14px">${esc(p.name)}</div>
         <div class="row tiny muted" style="gap:5px">${crest(teams[p.tid], "sm")}<span class="ell">${esc(teams[p.tid]?.short || "")} · ${int(p.min)}′</span></div><div class="pbar" style="margin-top:5px"><i style="width:${(Math.abs(v || 0) / max) * 100}%;background:var(--accent)"></i></div></span></a>
-        <b class="num" style="width:48px;text-align:right">${["savePct", "duelPct", "passPct"].includes(cat[0]) ? Math.round(v) + "%" : dec ? f2(v) : ["dist", "speed"].includes(cat[0]) ? f1(v) : int(v)}</b><span class="pick ${S.picks.includes(p.id) ? "on" : ""}" data-pick="${p.id}"></span></div>`;
+        <span class="lv">${CAT_ICON[cat[0]] || ""}<b class="num">${["savePct", "duelPct", "passPct"].includes(cat[0]) ? Math.round(v) + "%" : dec ? f2(v) : ["dist", "speed"].includes(cat[0]) ? f1(v) : int(v)}</b></span><span class="pick ${S.picks.includes(p.id) ? "on" : ""}" data-pick="${p.id}" title="Zum Vergleich auswählen">${S.picks.includes(p.id) ? "✓" : "VS"}</span></div>`;
     }).join("")}</div>
-    <p class="note">Tippe auf einen Spieler für seine Seite. Mit dem Kreis rechts wählst du zwei Spieler für einen Vergleich.</p>
+    <p class="note">Tippe auf einen Spieler für seine Seite. Mit „VS“ wählst du zwei Spieler für einen direkten Vergleich.</p>
     ${S.picks.length === 2 ? `<button class="fab" data-go="#/${S.lg}/vergleich">Vergleichen</button>` : ""}`;
 }
 

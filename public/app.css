@@ -247,3 +247,38 @@ body { background: radial-gradient(120% 60% at 50% -10%, #12312a 0%, transparent
 .tbl thead th { color: #7f8f9d; }
 .hero { box-shadow: 0 10px 30px #00000055; }
 .photo.cut { object-fit: contain; object-position: 50% 100%; background: linear-gradient(180deg, #223040, #18212b); }
+
+/* Spielkarte: feste Spalten, Wappen immer an derselben Stelle */
+.match { grid-template-columns: minmax(0,1fr) 30px 66px 30px minmax(0,1fr); gap: 7px; padding: 14px 12px; }
+.match .nm { display: flex; align-items: center; gap: 6px; min-width: 0; font-weight: 700; font-size: 15px; }
+.match .nm.hm { justify-content: flex-end; text-align: right; }
+.match .nm.a { justify-content: flex-start; }
+.match .nm span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.match .cr { display: grid; place-items: center; }
+.match .crest { width: 30px; height: 30px; }
+.match .mid { min-width: 0; }
+.match .score { font-size: 22px; }
+@media (max-width: 400px) { .match .nm { font-size: 14px; } .match { grid-template-columns: minmax(0,1fr) 28px 62px 28px minmax(0,1fr); gap: 6px; padding: 13px 10px; } .match .crest { width: 28px; height: 28px; } }
+
+/* Größere, kräftigere Schrift */
+body { font-size: 16px; }
+.small { font-size: 13px; } .tiny { font-size: 12px; }
+.note { font-size: 13px; }
+.h { font-size: 14px; margin: 22px 4px 10px; }
+.li { padding: 12px 14px; gap: 12px; }
+.kv { padding: 12px 14px; font-size: 15px; }
+.kv .v { font-size: 15.5px; }
+.kpi b { font-size: 21px; } .kpi span { font-size: 12px; }
+.seg button { font-size: 14px; padding: 9px 15px; }
+.lg { font-size: 14px; padding: 8px 14px; }
+.tbl th { font-size: 11.5px; padding: 12px 5px 8px; }
+.tbl td { padding: 13px 5px; font-size: 15px; }
+.tbl .crest { width: 26px; height: 26px; }
+.tbl td b { font-size: 15.5px; }
+.tbl .teamc { font-weight: 600; }
+@media (max-width: 400px) { .tbl td { font-size: 14px; padding: 12px 4px; } }
+.lv { display: flex; align-items: center; gap: 6px; min-width: 56px; justify-content: flex-end; }
+.lv b { font-size: 19px; font-weight: 800; }
+.lv .ic { font-style: normal; font-size: 16px; }
+.pick { width: auto; height: 26px; min-width: 34px; padding: 0 8px; border-radius: 8px; border: 1.5px solid var(--line2); display: grid; place-items: center; font-size: 11px; font-weight: 800; color: var(--muted); letter-spacing: .3px; }
+.pick.on { background: var(--accent); border-color: var(--accent); color: #06231a; }
