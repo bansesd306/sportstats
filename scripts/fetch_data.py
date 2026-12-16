@@ -360,13 +360,13 @@ SOURCES = {
     "elo": lambda s: compute_elo(s),
     "derive": lambda s: derive_all(DATA, write),
     "clubinfo": lambda s: clubinfo.run_all(DATA, write, LEAGUES),
-    "blcom_probe": lambda s: blcom.probe(s, write),
+    "blcom": lambda s: blcom.run(DATA, write),
     "apifootball_probe": lambda s: apifootball.probe(s, write),
     # Understat und ClubElo sperren Server von GitHub Actions aus, deshalb nicht im Standardlauf.
     "understat": lambda s: fetch_understat(s),
     "clubelo": lambda s: fetch_clubelo(),
 }
-DEFAULT = ["espn", "elo", "derive", "clubinfo"]
+DEFAULT = ["espn", "elo", "derive", "clubinfo", "blcom"]
 
 
 def main(selected: list[str]) -> int:
