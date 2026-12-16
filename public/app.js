@@ -160,12 +160,12 @@ async function viewTabelle() {
   else rows = tableFromMatches(ms, state.tableMode === "heim" ? "home" : state.tableMode === "auswaerts" ? "away" : null);
   if (!rows.length) return seg + empty("Noch keine Tabelle verfügbar.");
   const n = rows.length;
-  const body = rows.map((r) => `<tr class="${state.tableMode === "gesamt" ? zoneClass(r.pos, n) : ""}">
+  const body = rows.map((r) => `<tr data-team="${esc(r.team)}" class="${state.tableMode === "gesamt" ? zoneClass(r.pos, n) : ""}">
       <td>${r.pos}</td><td class="team-cell"><div class="row">${img(r.logo)}<span class="ellipsis">${esc(r.short || r.team)}</span></div></td>
       <td>${r.p}</td><td class="hide-narrow">${r.w}-${r.d}-${r.l}</td><td>${r.gf}:${r.ga}</td><td class="${r.gd > 0 ? "pos" : r.gd < 0 ? "neg" : ""}">${r.gd > 0 ? "+" : ""}${r.gd}</td>
       <td><b>${r.pts}</b></td><td>${formHtml(r.res)}</td></tr>`).join("");
   return seg + `<div class="tbl-wrap"><table><thead><tr><th>#</th><th>Team</th><th>Sp</th><th class="hide-narrow">S-U-N</th><th>Tore</th><th>Diff</th><th>Pkt</th><th>Form</th></tr></thead><tbody>${body}</tbody></table></div>
-    ${state.tableMode === "gesamt" ? `<p class="muted small">Blau: Champions League · Orange: Europapokal · Gelb: Relegation · Rot: Abstieg</p>` : ""}`;
+    ${state.tableMode === "gesamt" ? `<p class="muted small">Tippe auf ein Team für Details. Blau: Champions League · Orange: Europapokal · Gelb: Relegation · Rot: Abstieg</p>` : ""}`;
 }
 
 // --------------------------------------------------------------- Spieler
@@ -188,6 +188,8 @@ function percentile(arr, v) {
 async function viewSpieler() {
   const raw = await load(`${state.league}/xg_players.json`);
   if (!raw?.length) {
+    const der = await load(`${state.league}/derived.json`);
+    if (der?.scorers?.length) return viewScorersOwn(der);
     const sc = (await load(`${state.league}/scorers_fd.json`)) || (await load(`${state.league}/scorers.json`));
     if (!sc?.length) return empty("Noch keine Spielerdaten.");
     return `<h2>Torjäger</h2><div class="tbl-wrap"><table><thead><tr><th>Spieler</th><th>Tore</th><th>Vorl.</th></tr></thead><tbody>
@@ -292,7 +294,7 @@ async function viewElo() {
 
 async function viewTeams() {
   const xg = await load(`${state.league}/xg_teams.json`);
-  if (!xg?.length) return viewElo();
+  if (!xg?.length) return viewTeamsOwn();
   const rows = [...xg].sort((a, b) => (b.xg - b.xga) / b.p - (a.xg - a.xga) / a.p).map((t) => {
     const d = (t.xg - t.xga) / t.p;
     return `<tr data-team="${esc(t.team)}"><td class="team-cell ellipsis">${esc(t.team)}</td>
@@ -304,6 +306,8 @@ async function viewTeams() {
 }
 
 async function teamSheet(name) {
+  const der = await load(`${state.league}/derived.json`);
+  if (der?.teams?.[name]) return teamSheetOwn(name);
   const xg = await load(`${state.league}/xg_teams.json`);
   const t = xg?.find((x) => x.team === name);
   if (!t) return;
@@ -324,6 +328,118 @@ async function teamSheet(name) {
     <h2>Letzte ${last.length} Spiele</h2>
     <p class="muted small">Grün nach oben: eigene xG. Rot nach unten: xG des Gegners. Darunter das echte Ergebnis.</p>
     <svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><line x1="0" x2="${W}" y1="${H / 2}" y2="${H / 2}" stroke="var(--line)"/>${bars}</svg>`);
+}
+
+// --------------------------------------------------------------- eigene Statistiken
+const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
+
+function probBar(p) {
+  return `<div class="pbar"><div style="width:${p[0]}%;background:var(--win)">${p[0] >= 12 ? p[0] + "%" : ""}</div><div style="width:${p[1]}%;background:var(--draw)">${p[1] >= 12 ? p[1] + "%" : ""}</div><div style="width:${p[2]}%;background:var(--loss)">${p[2] >= 12 ? p[2] + "%" : ""}</div></div>`;
+}
+
+function bucketChart(forBy, againstBy, labels) {
+  if (!againstBy) {
+    const max = Math.max(1, ...forBy);
+    return `<div class="buckets">${labels.map((l, i) => `<div class="bk"><div class="bk-bars"><div class="bk-f" style="height:${(forBy[i] / max) * 100}%"><span>${forBy[i]}</span></div></div><div class="bk-l">${l}</div></div>`).join("")}</div>`;
+  }
+  const max = Math.max(1, ...forBy, ...againstBy);
+  return `<div class="buckets">${labels.map((l, i) => `<div class="bk">
+      <div class="bk-bars"><div class="bk-f" style="height:${(forBy[i] / max) * 100}%"><span>${forBy[i]}</span></div><div class="bk-a" style="height:${(againstBy[i] / max) * 100}%"><span>${againstBy[i]}</span></div></div>
+      <div class="bk-l">${l}</div></div>`).join("")}</div>
+    <div class="small muted" style="text-align:center">Grün: eigene Tore · Rot: Gegentore</div>`;
+}
+
+const kv = (rows) => `<div class="card">${rows.filter(Boolean).map(([k, v]) => `<div class="row small" style="padding:4px 0;border-bottom:1px solid var(--line)"><span class="grow muted">${k}</span><b>${v}</b></div>`).join("")}</div>`;
+
+async function viewTeamsOwn() {
+  const sub = state.teamSub || "prognose";
+  const seg = `<div class="seg">${[["prognose", "Prognose"], ["saison", "Saison-Simulation"], ["elo", "Elo"], ["fakten", "Liga-Fakten"]]
+    .map(([k, l]) => `<button data-tsub="${k}" class="${sub === k ? "active" : ""}">${l}</button>`).join("")}</div>`;
+  if (sub === "elo") return seg + (await viewElo());
+  const [fc, der, table] = await Promise.all([load(`${state.league}/forecast.json`), load(`${state.league}/derived.json`), load(`${state.league}/table.json`)]);
+  const logos = Object.fromEntries((table || []).map((t) => [t.team, t.logo]));
+  const shortOf = Object.fromEntries((table || []).map((t) => [t.team, t.short || t.team]));
+  if (sub === "prognose") {
+    if (!fc?.next?.length) return seg + empty("Keine anstehenden Spiele.");
+    return seg + `<h2>${fc.nextMd}. Spieltag: Wer gewinnt?</h2>
+      <p class="muted small">Wahrscheinlichkeiten aus der Elo-Stärke inklusive Heimvorteil. Grün: Heimsieg · Gelb: Remis · Rot: Auswärtssieg.</p>
+      ${fc.next.map((m) => `<div class="card"><div class="row small" style="margin-bottom:6px">
+        <div class="grow row">${img(logos[m.home])}<span class="ellipsis">${esc(shortOf[m.home] || m.home)}</span></div>
+        <span class="muted">${dateLabel(m.kickoff)}</span>
+        <div class="grow row" style="justify-content:flex-end"><span class="ellipsis">${esc(shortOf[m.away] || m.away)}</span>${img(logos[m.away])}</div></div>${probBar(m.p)}</div>`).join("")}`;
+  }
+  if (sub === "saison") {
+    if (!fc?.season?.length) return seg + empty("Noch keine Simulation.");
+    const cell = (v) => `<td style="color:${v >= 50 ? "var(--text)" : v >= 5 ? "var(--muted)" : "#4a5663"}">${v >= 99.95 ? "✓" : v < 0.05 ? "–" : v >= 10 ? Math.round(v) + "%" : v.toFixed(1) + "%"}</td>`;
+    return seg + `<div class="compact"><p class="muted small">${fc.sims.toLocaleString("de-DE")} simulierte Saisonverläufe der restlichen ${fc.remaining} Spiele, Basis ist die Elo-Stärke. Pkt: erwartete Punkte am Saisonende.</p>
+      <div class="tbl-wrap"><table><thead><tr><th>Team</th><th>Pkt</th><th>Meist.</th><th>CL</th><th>Eur.</th>${fc.season.some((r) => r.playoff) ? "<th>Rel.</th>" : ""}<th>Abst.</th></tr></thead><tbody>
+      ${fc.season.map((r) => `<tr data-team="${esc(r.team)}"><td class="team-cell"><div class="row">${img(logos[r.team])}<span class="ellipsis">${esc(shortOf[r.team] || r.team)}</span></div></td>
+        <td><b>${r.expPts.toFixed(0)}</b></td>${cell(r.title)}${cell(r.cl)}${cell(r.europe)}${fc.season.some((x) => x.playoff) ? cell(r.playoff) : ""}${cell(r.rel)}</tr>`).join("")}
+      </tbody></table></div><p class="muted small">Eur.: Champions, Europa oder Conference League · Rel.: Relegation</p></div>`;
+  }
+  const f = der?.league;
+  if (!f?.games) return seg + empty("Noch keine Liga-Fakten.");
+  return seg + `<div class="stat-grid" style="margin-bottom:8px">
+      ${[["Tore/Spiel", f.perGame], ["Heimsiege", f.homeWin + "%"], ["Remis", f.draw + "%"], ["Auswärtssiege", f.awayWin + "%"], ["Elfmetertore", f.pens], ["Eigentore", f.ownGoals]]
+        .map(([l, v]) => `<div class="card"><b>${v}</b><span class="muted small">${l}</span></div>`).join("")}</div>
+    ${f.goalsBy.some((x) => x) ? `<h2>Wann fallen die Tore?</h2>${bucketChart(f.goalsBy, null, der.buckets)}` : ""}
+    <h2>Häufigste Ergebnisse</h2>${kv(f.commonScores.map(([s, n]) => [s, n + "×"]))}
+    <h2>Rekorde</h2>${kv([["Torreichstes Spiel", `${esc(f.highest.home)} ${f.highest.score} ${esc(f.highest.away)}`], ["Torlose Spiele", f.zeroZero], ["Tore ab der 80. Minute", f.lateGoals + ` (${pct(f.lateGoals, f.goals)}%)`]])}`;
+}
+
+async function teamSheetOwn(name) {
+  const [der, elo, fc, xg, table] = await Promise.all([load(`${state.league}/derived.json`), load("elo.json"), load(`${state.league}/forecast.json`), load(`${state.league}/xg_teams.json`), load(`${state.league}/table.json`)]);
+  const t = der?.teams?.[name];
+  if (!t) return;
+  const e = elo?.[state.league]?.find((r) => r.team === name);
+  const s = fc?.season?.find((r) => r.team === name);
+  const row = table?.find((r) => r.team === name);
+  const [hw, hd, hl, hgf, hga] = t.home, [aw, ad, al, agf, aga] = t.away;
+  const streakTxt = t.streak ? `${t.streak.len} ${{ W: "Siege", D: "Remis", L: "Niederlagen" }[t.streak.type]} in Folge` : "–";
+  const scorers = (der.scorers || []).filter((p) => p.team === name).slice(0, 5);
+  const x = xg?.find((r) => r.team === name);
+  openSheet(`<div class="row" style="margin-bottom:6px">${row?.logo ? `<img src="${esc(row.logo)}" style="width:36px;height:36px;object-fit:contain">` : ""}<h2 style="margin:0">${esc(name)}</h2></div>
+    <div class="stat-grid" style="margin:10px 0">
+      ${[["Platz", row?.pos ?? "–"], ["Punkte", row?.pts ?? "–"], ["Elo", e ? `${e.elo}` : "–"],
+        ["Meister", s ? s.title.toFixed(1) + "%" : "–"], ["Champions L.", s ? Math.round(s.cl) + "%" : "–"], ["Abstieg", s ? s.rel.toFixed(1) + "%" : "–"]]
+        .map(([l, v]) => `<div class="card"><b>${v}</b><span class="muted small">${l}</span></div>`).join("")}
+    </div>
+    <h2>Form</h2>${kv([["Aktuelle Serie", streakTxt], ["Ungeschlagen seit", t.unbeaten + " Spielen"], ["Ohne Sieg seit", t.winless + " Spielen"],
+      ["Letzte 5 Spiele", `${t.form5.pts} Pkt, ${t.form5.gf}:${t.form5.ga} Tore`], ["Längste Siegesserie", t.longestWin], ["Längste Serie ohne Niederlage", t.longestUnbeaten]])}
+    <h2>Heim und Auswärts</h2>${kv([["Heim", `${hw}-${hd}-${hl} · ${hgf}:${hga} · ${hw * 3 + hd} Pkt`], ["Auswärts", `${aw}-${ad}-${al} · ${agf}:${aga} · ${aw * 3 + ad} Pkt`]])}
+    <h2>Spielverlauf</h2>${kv([
+      ["Zu null gespielt", `${t.cleanSheets} von ${t.p}`], ["Ohne eigenes Tor", `${t.failedToScore} von ${t.p}`],
+      ["Beide treffen", `${pct(t.btts, t.p)}%`], ["Über 2,5 Tore", `${pct(t.over25, t.p)}%`],
+      t.forBy && ["1:0 erzielt → Punkte", `${t.firstGoal}× · ${t.firstGoal ? (t.firstGoalPts / t.firstGoal).toFixed(2) : "–"} Pkt/Spiel`],
+      t.forBy && ["0:1 kassiert → Punkte", `${t.conceded1st}× · ${t.conceded1st ? (t.conceded1stPts / t.conceded1st).toFixed(2) : "–"} Pkt/Spiel`],
+      t.forBy && ["Punkte nach Rückstand", t.ptsFromBehind], t.forBy && ["Punkte nach Führung verspielt", t.ptsLostFromLead],
+      t.forBy && ["Halbzeitführung → Sieg", `${t.htLeadWon} von ${t.htLead}`],
+      t.forBy && ["Tore / Gegentore ab 80.", `${t.lateGoals} / ${t.lateConceded}`],
+      t.biggestWin && ["Höchster Sieg", `${t.biggestWin.score} gegen ${esc(t.biggestWin.opp)}`],
+      t.biggestLoss && ["Höchste Niederlage", `${t.biggestLoss.score} gegen ${esc(t.biggestLoss.opp)}`]])}
+    ${t.forBy ? `<h2>Tore nach Spielminute</h2>${bucketChart(t.forBy, t.againstBy, der.buckets)}` : ""}
+    ${scorers.length ? `<h2>Torschützen</h2>${kv(scorers.map((p) => [esc(p.name), `${p.goals}${p.pens ? ` (${p.pens} Elfm.)` : ""}`]))}` : ""}
+    ${s ? `<h2>Mögliche Endplatzierung</h2><div class="posdist">${s.posDist.map((v, i) => `<div title="Platz ${i + 1}: ${v}%"><div style="height:${Math.min(100, v * 1.6)}%"></div><span>${i + 1}</span></div>`).join("")}</div>` : ""}
+    ${x ? `<h2>xG</h2>${kv([["xG / xGA", `${fix(x.xg, 1)} / ${fix(x.xga, 1)}`], ["xPts", fix(x.xpts, 1)]])}` : ""}
+    <h2>Alle Spiele</h2><div class="card">${t.results.slice().reverse().map((r) => `<div class="row small" style="padding:4px 0"><span class="form"><i class="${r.res}">${{ W: "S", D: "U", L: "N" }[r.res]}</i></span>
+      <span class="muted" style="width:28px">${r.md ?? ""}.</span><span class="grow ellipsis">${r.ha === "h" ? "vs" : "@"} ${esc(r.opp)}</span><b>${r.gf}:${r.ga}</b></div>`).join("")}</div>`);
+}
+
+const SCORER_COLS = [["goals", "Tore"], ["npg", "o. Elfm."], ["winners", "Siegtore"], ["equalizers", "Ausgl."], ["first", "1. Tor"], ["h2", "2. HZ"], ["late", "ab 80."], ["braces", "Doppelp."], ["scoredIn", "Spiele m. Tor"]];
+
+async function viewScorersOwn(der) {
+  const key = state.sSort || "goals";
+  const q = state.pSearch.toLowerCase();
+  const list = der.scorers.filter((p) => (!state.pTeam || p.team === state.pTeam) && (!q || p.name.toLowerCase().includes(q)))
+    .sort((a, b) => b[key] - a[key] || b.goals - a.goals).slice(0, 120);
+  const teams = [...new Set(der.scorers.map((p) => p.team))].sort();
+  return `<div class="controls">
+      <select data-pteam><option value="">Alle Teams</option>${teams.map((t) => `<option ${t === state.pTeam ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>
+      <input type="search" placeholder="Spieler suchen" value="${esc(state.pSearch)}" data-psearch></div>
+    <p class="muted small">Tippe auf eine Spalte zum Sortieren. Siegtor: der Treffer, der den Sieg entschieden hat. Ausgl.: Tore zum Ausgleich.</p>
+    <div class="tbl-wrap"><table><thead><tr><th>Spieler</th>${SCORER_COLS.map(([k, l]) => `<th class="sortable ${k === key ? "sorted" : ""}" data-ssort="${k}">${l}</th>`).join("")}</tr></thead><tbody>
+    ${list.map((p) => `<tr><td><div class="ellipsis" style="max-width:150px">${esc(p.name)}</div><div class="muted small ellipsis" style="max-width:150px">${esc(p.team)}</div></td>${SCORER_COLS.map(([k]) => `<td>${k === key ? `<b>${p[k]}</b>` : p[k]}</td>`).join("")}</tr>`).join("")}
+    </tbody></table></div>`;
 }
 
 // --------------------------------------------------------------- Mehr
@@ -351,12 +467,14 @@ async function render() {
 }
 
 document.addEventListener("click", (e) => {
-  const t = e.target.closest("button, [data-toggle], [data-player], [data-team], [data-close], [data-pick]");
+  const t = e.target.closest("button, th[data-ssort], [data-toggle], [data-player], [data-team], [data-close], [data-pick]");
   if (!t) { if (e.target.id === "sheet") closeSheet(); return; }
   const d = t.dataset;
   if (d.league) { state.league = d.league; state.md = null; state.picks = []; state.pTeam = ""; localStorage.setItem("league", d.league); render(); }
   else if (d.tab) { state.tab = d.tab; localStorage.setItem("tab", d.tab); render(); window.scrollTo(0, 0); }
   else if (d.md) { state.md += Number(d.md); render(); }
+  else if (d.tsub) { state.teamSub = d.tsub; render(); }
+  else if (d.ssort) { state.sSort = d.ssort; render(); }
   else if (d.tmode) { state.tableMode = d.tmode; render(); }
   else if (d.p90) { state.pPer90 = d.p90 === "1"; render(); }
   else if (d.pick) {
