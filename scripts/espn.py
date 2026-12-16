@@ -78,14 +78,27 @@ def shot_xg(x: float | None, y: float | None, head: bool, fk: bool, pen: bool) -
 
 # ------------------------------------------------------------------ Teams
 
+# Deutsche Vereinsnamen (ESPN liefert englische)
+DE_NAMES = {
+    "Bayern Munich": ("FC Bayern München", "Bayern"), "Bayer Leverkusen": ("Bayer 04 Leverkusen", "Leverkusen"),
+    "FC Cologne": ("1. FC Köln", "Köln"), "Hamburg SV": ("Hamburger SV", "HSV"), "Mainz": ("1. FSV Mainz 05", "Mainz"),
+    "Schalke 04": ("FC Schalke 04", "Schalke"), "Werder Bremen": ("SV Werder Bremen", "Bremen"),
+    "Borussia Mönchengladbach": ("Borussia Mönchengladbach", "Gladbach"), "1. FC Union Berlin": ("1. FC Union Berlin", "Union"),
+    "St. Pauli": ("FC St. Pauli", "St. Pauli"), "1. FC Heidenheim 1846": ("1. FC Heidenheim", "Heidenheim"),
+    "VfL Wolfsburg": ("VfL Wolfsburg", "Wolfsburg"), "Holstein Kiel": ("Holstein Kiel", "Kiel"), "VfL Bochum": ("VfL Bochum", "Bochum"),
+    "Hertha Berlin": ("Hertha BSC", "Hertha"), "Fortuna Düsseldorf": ("Fortuna Düsseldorf", "Düsseldorf"),
+    "Inter Milan": ("Inter", "Inter"), "Internazionale": ("Inter", "Inter"),
+}
+
 def fetch_teams(code: str) -> dict:
     d = jget(f"{SITE}/{code}/teams")
     out = {}
     for t in d["sports"][0]["leagues"][0]["teams"]:
         t = t["team"]
         logos = {("dark" if "dark" in l.get("rel", []) else "default"): l["href"] for l in t.get("logos", [])}
+        name, short = DE_NAMES.get(t["displayName"], (t["displayName"], t.get("shortDisplayName") or t["displayName"]))
         out[t["id"]] = {
-            "id": t["id"], "name": t["displayName"], "short": t.get("shortDisplayName") or t["displayName"],
+            "id": t["id"], "name": name, "short": short,
             "abbr": t.get("abbreviation"), "color": "#" + (t.get("color") or "334455"),
             "alt": "#" + (t.get("alternateColor") or "ffffff"),
             "logo": logos.get("default"), "logoDark": logos.get("dark") or logos.get("default"),
