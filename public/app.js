@@ -88,6 +88,12 @@ const LL = async (lg, f) => {
       const add = (p) => { const x = dfl[p.id]; if (!x) return; DFL_KEYS.forEach((k) => { if (x[k] != null) p[k] = x[k]; }); if (x.games != null) p.dflGames = x.games; if (x.img) p.dimg = x.img; };
       if (Array.isArray(d)) d.forEach(add); else Object.values(d).forEach((arr) => (arr || []).forEach(add));
     }
+    // Marktwert, starker Fuß und Größe von StatsHub (täglich nachgeladen) gehen vor dem Transfermarkt-Stand vom Juni
+    const mvx = await load(`${lg}/mvx.json`);
+    if (mvx) {
+      const addM = (p) => { const x = mvx[p.id]; if (!x) return; if (x.mv) { p.mv = x.mv; p.mvAt = x.at; } if (x.foot) p.foot = x.foot; if (x.h && !p.height) p.height = x.h; };
+      if (Array.isArray(d)) d.forEach(addM); else Object.values(d).forEach((arr) => (arr || []).forEach(addM));
+    }
     const fm = await load(`${lg}/fotmob.json`);
     if (fm?.players) {
       const addO = (p) => { const x = fm.players[p.id]; if (!x) return; for (const [k, src, i] of OPTA_FIELDS) if (x[src]?.[i] != null) p[k] = x[src][i]; };
@@ -799,7 +805,7 @@ async function vTeam(id) {
             <div class="mv">${p.mv ? mvFmt(p.mv) : ""}</div></a>`;
         }).join("")}</div>`;
       }
-      body += `<p class="note">Marktwerte und Fotos: Transfermarkt-Datensatz mit Stand Juni 2026. Er wird vom Anbieter nicht mehr aktualisiert, Neuzugänge seit dem Sommer haben deshalb oft noch keinen Wert oder kein Foto.</p>`;
+      body += `<p class="note">Marktwerte: StatsHub, täglich werden rund 100 Spieler aufgefrischt; wo noch nichts da ist, Transfermarkt-Stand Juni 2026. Fotos: Transfermarkt-Datensatz (Juni 2026), Neuzugänge haben deshalb teils noch kein Foto.</p>`;
     }
   } else if (S.teamTab === "spiele") {
     body = `<div class="card tight list">${mine.map((m) => {
