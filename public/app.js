@@ -84,14 +84,28 @@ async function render() {
   $("#tabbar").innerHTML = TABS.map(([k, l, p]) => `<button class="${k === tab ? "on" : ""}" data-go="#/${S.lg}/${k}">${icon(p)}${l}</button>`).join("");
   $("#top").innerHTML = detail
     ? `<div class="top-row"><button class="back" data-back>${icon('<path d="M15 18l-6-6 6-6"/>')}</button><div class="top-title" id="ttl"></div></div>`
-    : `<div class="top-row"><div class="brand">Stat<b>z</b></div></div>
+    : `<div class="top-row"><div class="brand"><span class="logo">${icon('<circle cx="12" cy="12" r="9"/><path d="M12 7l4 3-1.5 4.5h-5L8 10z"/>')}</span><span>Stat<b>z</b></span></div></div>
        <nav class="leagues">${LEAGUES.map((l) => `<button class="lg ${l.id === S.lg ? "on" : ""}" data-lg="${l.id}">${l.name}</button>`).join("")}</nav>`;
   const v = $("#view");
   if (!v.innerHTML) v.innerHTML = `<div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div>`;
   const fn = { spiele: vSpiele, spiel: vSpiel, tabelle: vTabelle, team: vTeam, spieler: vSpieler, stats: vStats, prognose: vPrognose, mehr: vMehr, vergleich: vVergleich }[view] || vSpiele;
+  const oldSc = $(".mdbar .scroller"), keep = oldSc && v.dataset.view === view ? oldSc.scrollLeft : null;
+  const segKeep = v.dataset.view === view ? [...document.querySelectorAll(".seg, .leagues")].map((x) => x.scrollLeft) : [];
   const html = await fn(arg);
-  v.innerHTML = html;
-  const cur = $(".md.on"); if (cur) cur.scrollIntoView({ inline: "center", block: "nearest" });
+  hideTip();
+  v.innerHTML = html; v.dataset.view = view;
+  markTips(v);
+  document.querySelectorAll(".seg, .leagues").forEach((x, i) => {
+    if (segKeep[i] != null) x.scrollLeft = segKeep[i];
+    const on = x.querySelector(".on");
+    if (on) { const l = on.offsetLeft - x.offsetLeft, r = l + on.offsetWidth; if (l < x.scrollLeft) x.scrollLeft = l - 14; else if (r > x.scrollLeft + x.clientWidth) x.scrollLeft = r - x.clientWidth + 14; }
+  });
+  const sc = $(".mdbar .scroller"), on = $(".md.on");
+  if (sc && on) {
+    if (keep != null) sc.scrollLeft = keep; else sc.scrollLeft = on.offsetLeft - sc.offsetLeft - sc.clientWidth / 2 + on.offsetWidth / 2;
+    const l = on.offsetLeft - sc.offsetLeft, rgt = l + on.offsetWidth;
+    if (l < sc.scrollLeft) sc.scrollLeft = l - 6; else if (rgt > sc.scrollLeft + sc.clientWidth) sc.scrollLeft = rgt - sc.clientWidth + 6;
+  }
 }
 const setTitle = (t) => { const e = $("#ttl"); if (e) e.innerHTML = t; };
 
@@ -136,7 +150,7 @@ async function vSpiele() {
 
 /* ================================================================ Spielseite */
 const STAT_ROWS = [
-  ["xg", "Expected Goals (xG)", 2], ["xgot", "xG aufs Tor", 2], ["possessionPct", "Ballbesitz", "%"], ["totalShots", "Schüsse"], ["shotsOnTarget", "Schüsse aufs Tor"],
+  ["xg", "Expected Goals (xG)", 2], ["xgot", "xGOT (aufs Tor)", 2], ["possessionPct", "Ballbesitz", "%"], ["totalShots", "Schüsse"], ["shotsOnTarget", "Schüsse aufs Tor"],
   ["blockedShots", "Geblockte Schüsse"], ["wonCorners", "Ecken"], ["totalPasses", "Pässe"], ["passPct", "Passquote", "%"], ["totalCrosses", "Flanken"],
   ["crossPct", "Flankenquote", "%"], ["totalLongBalls", "Lange Bälle"], ["totalTackles", "Tacklings"], ["tacklePct", "Erfolgreiche Tacklings", "%"],
   ["interceptions", "Abgefangene Bälle"], ["totalClearance", "Klärungen"], ["saves", "Paraden"], ["foulsCommitted", "Fouls"], ["offsides", "Abseits"],
@@ -374,7 +388,7 @@ const TEAM_GROUPS = {
   abwehr: ["Abwehr", [["ga", "Gegentore", 0, true], ["opp_xg", "xG gegen (xGA)", 2, true], ["opp_totalShots", "Schüsse gegen", 0, true], ["opp_shotsOnTarget", "Schüsse aufs Tor gegen", 0, true], ["saves", "Paraden"], ["totalTackles", "Tacklings"], ["interceptions", "Abgefangene Bälle"], ["totalClearance", "Klärungen"]]],
   passen: ["Ballbesitz & Pässe", [["possessionPct", "Ballbesitz Ø", "%"], ["totalPasses", "Pässe"], ["accuratePasses", "Angekommene Pässe"], ["passPct", "Passquote", "%"], ["totalCrosses", "Flanken"], ["crossPct", "Flankenquote", "%"], ["totalLongBalls", "Lange Bälle"]]],
   disziplin: ["Disziplin", [["foulsCommitted", "Fouls", 0, true], ["yellowCards", "Gelbe Karten", 0, true], ["redCards", "Rote Karten", 0, true]]],
-  erwartet: ["Erwartete Werte", [["xpts", "Expected Points (xPts)", 2], ["xg", "xG", 2], ["opp_xg", "xG gegen", 2, true], ["xgot", "xG aufs Tor", 2], ["opp_xgot", "xG aufs Tor gegen", 2, true]]],
+  erwartet: ["Erwartete Werte", [["xpts", "Expected Points (xPts)", 2], ["xg", "xG", 2], ["opp_xg", "xG gegen", 2, true], ["xgot", "xGOT (aufs Tor)", 2], ["opp_xgot", "xG aufs Tor gegen", 2, true]]],
 };
 function teamDerived(ts) {
   if (!ts) return null;
@@ -657,7 +671,7 @@ async function vStats() {
     const max = Math.max(...rows.map((r) => Math.abs(r.v || 0)), 0.01);
     return seg + `<div class="controls"><select data-statcatt>${TEAM_CATS.map(([k, l]) => `<option value="${k}" ${k === cat[0] ? "selected" : ""}>${l}</option>`).join("")}</select>
       <div class="toggle" style="flex:none">${[[false, "Gesamt"], [true, "Pro Spiel"]].map(([v, l]) => `<button class="${S.statP90 === v ? "on" : ""}" data-sp90="${v}">${l}</button>`).join("")}</div></div>
-      <div class="card tight list">${rows.map((r, i) => `<a class="li tap" href="#/${S.lg}/team/${r.tid}"><span class="dim small" style="width:20px">${i + 1}</span>${crest(teams[r.tid])}<span class="grow"><div class="ell small" style="font-weight:600">${esc(teams[r.tid]?.short || "")}</div><div class="pbar" style="margin-top:5px"><i style="width:${(Math.abs(r.v || 0) / max) * 100}%;background:var(--accent)"></i></div></span><b class="num" style="width:58px;text-align:right">${avg ? Math.round(r.v) + "%" : S.statP90 || !Number.isInteger(r.v) ? f2(r.v) : r.v}</b></a>`).join("")}</div>`;
+      ${explain(cat[1])}<div class="card tight list">${rows.map((r, i) => `<a class="li tap" href="#/${S.lg}/team/${r.tid}"><span class="dim small" style="width:20px">${i + 1}</span>${crest(teams[r.tid])}<span class="grow"><div class="ell small" style="font-weight:600">${esc(teams[r.tid]?.short || "")}</div><div class="pbar" style="margin-top:5px"><i style="width:${(Math.abs(r.v || 0) / max) * 100}%;background:var(--accent)"></i></div></span><b class="num" style="width:58px;text-align:right">${avg ? Math.round(r.v) + "%" : S.statP90 || !Number.isInteger(r.v) ? f2(r.v) : r.v}</b></a>`).join("")}</div>`;
   }
   const players = ((await L("players.json")) || []).map(penrich);
   if (!players.length) return seg + `<div class="empty">Noch keine Spielerstatistiken.</div>`;
@@ -673,7 +687,7 @@ async function vStats() {
       <select data-statteam><option value="">Alle Teams</option>${Object.values(teams).sort((a, b) => a.name.localeCompare(b.name)).map((t) => `<option value="${t.id}" ${t.id === S.statTeam ? "selected" : ""}>${esc(t.name)}</option>`).join("")}</select>
       <select data-statpos><option value="">Alle Positionen</option>${Object.entries(POS_DE).map(([k, l]) => `<option value="${k}" ${k === S.statPos ? "selected" : ""}>${l}</option>`).join("")}</select>
       <select data-statmin>${[0, 300, 600, 900].map((v) => `<option value="${v}" ${v === S.statMin ? "selected" : ""}>ab ${v} Minuten</option>`).join("")}</select>
-      <input type="search" placeholder="Spieler suchen" value="${esc(S.search)}" data-search></div>
+      <input type="search" placeholder="Spieler suchen" value="${esc(S.search)}" data-search></div>${explain(cat[1])}
     <div class="row" style="justify-content:space-between;margin-bottom:10px"><span class="small muted">Top ${list.length}</span><div class="toggle">${[[false, "Gesamt"], [true, "Pro 90 Min."]].map(([v, l]) => `<button class="${S.statP90 === v ? "on" : ""}" data-sp90="${v}">${l}</button>`).join("")}</div></div>
     <div class="card tight list">${list.map((p, i) => {
       const v = pval(p, cat[0], S.statP90);
@@ -750,10 +764,99 @@ async function vMehr() {
   const names = { espn: "Volllauf (alle Daten)", espn_live: "Live-Update", elo: "Elo-Berechnung", derive: "Eigene Statistiken" };
   const src = Object.entries(status?.sources || {}).map(([k, v]) => `<div class="kv"><span>${v.ok ? "🟢" : "🔴"}</span><span class="k">${esc(names[k] || k)}</span>
     <span class="v small muted">${v.ok ? dt(v.updated, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : esc(v.error || "Fehler")}</span></div>`).join("");
-  return facts + `<div class="h">Datenstand</div><div class="card tight list">${src || `<div class="kv muted">Noch keine Daten</div>`}</div>
+  const lex = `<div class="h" id="lexikon">Lexikon</div>
+    <div class="card small" style="line-height:1.6"><b style="color:var(--accent)">So berechnen wir xG</b><br>
+    Für jeden Schuss kennen wir die Position auf dem Platz und ob es ein Kopfball, Freistoß oder Elfmeter war. Daraus berechnen wir die Entfernung zum Tor und den Winkel, in dem das Tor für den Schützen offen ist.
+    Ein Rechenmodell (logistische Regression) hat an 6.428 echten Schüssen aus der Bundesliga und La Liga gelernt, wie oft aus welcher Lage ein Tor fällt. Diese Schüsse stammen aus den frei verfügbaren StatsBomb-Daten.
+    Beispiele: Elfmeter 0,76 · frei vor dem Tor aus 6 m etwa 0,45 · vom Elfmeterpunkt aus dem Spiel etwa 0,20 · aus 16 m etwa 0,09 · Kopfball aus 10 m etwa 0,06 · aus 25 m etwa 0,02.<br>
+    <span class="muted">Profi-Modelle (Opta, StatsBomb) kennen zusätzlich Torwartposition, Verteidiger im Weg und Art der Vorlage. Unser Modell ist deshalb etwas ungenauer, liegt im Mittel aber nah dran.</span></div>
+    <div class="card tight list">${GLOSS.filter(([, t, x]) => x.length > 25).map(([, t, x]) => `<details class="lex"><summary>${esc(t)}</summary><p>${esc(x)}</p></details>`).join("")}</div>`;
+  return facts + lex + `<div class="h">Datenstand</div><div class="card tight list">${src || `<div class="kv muted">Noch keine Daten</div>`}</div>
     <div class="h">Woher die Daten kommen</div><div class="card small" style="line-height:1.6">Spiele, Aufstellungen, Spielstatistiken, Kader und Schüsse: ESPN.<br>xG, xA, xPts: eigenes Modell, trainiert auf 6.400 Schüssen aus StatsBomb Open Data.<br>Marktwerte und Fotos: Transfermarkt-Datensatz von dcaribou (Stand Juni 2026).<br>Elo, Prognosen, Serien: eigene Berechnung.</div>
     <div class="h">Als App installieren</div><div class="card small" style="line-height:1.6">iPhone: in Safari auf Teilen tippen, dann „Zum Home-Bildschirm“.<br>Android: in Chrome im Menü „App installieren“.</div>`;
 }
+
+/* ================================================================ Lexikon: Erklärung zu jedem Wert */
+const GLOSS = [
+  [["xg", "expected goals (xg)", "expected goals", "xg (schnitt)"], "Expected Goals (xG)", "Wie viele Tore ein Spieler oder Team nach der Qualität der Chancen „hätte erzielen müssen“. Jeder Schuss bekommt eine Torwahrscheinlichkeit zwischen 0 und 1: Ein Elfmeter ist etwa 0,76 wert, ein Schuss aus 25 Metern nur etwa 0,02. Die Summe aller Schüsse ergibt das xG. Wie wir es berechnen, steht unter „Mehr“ im Lexikon."],
+  [["npxg", "xg ohne elfmeter", "npxg"], "xG ohne Elfmeter (npxG)", "Wie xG, aber ohne Elfmeter. Zeigt besser, wie viele gute Chancen sich jemand aus dem Spiel heraus erarbeitet, weil Elfmeter vom Zufall und vom Schützenamt abhängen."],
+  [["xga", "xg gegen", "xg gegen (xga)"], "xG gegen (xGA)", "Expected Goals der Gegner: Wie viele Gegentore ein Team nach der Qualität der zugelassenen Chancen hätte bekommen müssen. Niedrig ist gut und zeigt eine stabile Abwehr."],
+  [["xgot", "xg aufs tor", "xgot", "xgot (aufs tor)"], "xGOT – xG der Schüsse aufs Tor", "Zählt nur Schüsse, die aufs Tor gingen (inkl. Tore). Zeigt, wie viel Torgefahr tatsächlich beim Torwart ankam. Hinweis: Wir kennen nicht, wohin im Tor der Schuss ging, deshalb ist es das xG dieser Schüsse und kein echtes Opta-xGOT."],
+  [["xg aufs tor gegen", "xgot gegen"], "xGOT gegen", "Torgefahr der Schüsse, die beim eigenen Torwart ankamen. Daraus berechnen wir „Verhinderte Gegentore“."],
+  [["xa", "expected assists (xa)", "expected assists"], "Expected Assists (xA)", "Das xG der Schüsse, die ein Spieler vorbereitet hat. Bereitet er eine Großchance vor (z. B. 0,5 xG) und der Mitspieler vergibt, bekommt er trotzdem 0,5 xA. Misst also die Qualität der Vorlagen, egal ob getroffen wurde."],
+  [["xg + xa", "xg+xa"], "xG + xA", "Erwartete Tore plus erwartete Vorlagen: Wie stark ein Spieler insgesamt an Torchancen beteiligt ist."],
+  [["xpts", "expected points (xpts)", "expected points"], "Expected Points (xPts)", "Wie viele Punkte ein Team nach den Chancen verdient hätte. Wir spielen jedes Spiel mit den xG-Werten jedes Schusses tausendfach durch und berechnen, wie oft das Team gewonnen, unentschieden gespielt oder verloren hätte. 70 % Siegchance = 2,1 xPts (plus Unentschieden-Anteil)."],
+  [["δ", "pkt − xpts", "punkte minus xpts"], "Δ (Punkte minus xPts)", "Positiv: Das Team hat mehr Punkte geholt, als die Chancen hergeben (Glück, starke Abschlüsse oder Torwart). Negativ: weniger als verdient. Große Abweichungen gleichen sich auf Dauer oft aus."],
+  [["xg±", "xg diff"], "xG-Differenz", "Eigenes xG minus xG der Gegner. Einer der besten Werte, um zu sehen, wie gut ein Team wirklich spielt."],
+  [["tore minus xg", "tore−xg"], "Tore minus xG", "Positiv: mehr Tore als erwartet (guter Abschluss oder Glück). Negativ: Chancen werden liegen gelassen."],
+  [["xg pro schuss", "xg/schuss"], "xG pro Schuss", "Durchschnittliche Qualität der Schüsse. Hoch heißt: schießt vor allem aus guten Positionen, niedrig: viele Fernschüsse."],
+  [["schussgenauigkeit", "genauigkeit"], "Schussgenauigkeit", "Anteil der Schüsse, die aufs Tor gingen (inklusive Tore)."],
+  [["chancenverwertung", "verwertung"], "Chancenverwertung", "Anteil der Schüsse, die zu einem Tor wurden."],
+  [["schüsse aufs tor", "aufs tor"], "Schüsse aufs Tor", "Schüsse, die der Torwart halten müsste oder die drin sind. Schüsse daneben, an den Pfosten oder geblockte zählen nicht."],
+  [["geblockte schüsse"], "Geblockte Schüsse", "Schüsse, die ein Feldspieler vor dem Tor abgefälscht oder geblockt hat."],
+  [["schüsse im strafraum", "im strafraum"], "Schüsse im Strafraum", "Schüsse von innerhalb des 16-Meter-Raums. Von dort fallen die meisten Tore."],
+  [["schussvorlagen", "schuss-vorlagen"], "Schussvorlagen", "Pässe, nach denen ein Mitspieler direkt geschossen hat (auch ohne Tor). Englisch: Key Passes."],
+  [["paraden", "paraden (torwart)"], "Paraden", "Gehaltene Schüsse aufs Tor."],
+  [["paradenquote", "paradenquote (torwart)", "paraden-quote"], "Paradenquote", "Anteil der Schüsse aufs Tor, die der Torwart gehalten hat."],
+  [["verhinderte gegentore", "verhinderte gegentore (torwart)", "verhindert"], "Verhinderte Gegentore", "xG der Schüsse aufs Tor, die der Torwart abbekommen hat, minus tatsächliche Gegentore. +3 heißt: Er hat etwa 3 Tore mehr verhindert, als ein Durchschnittstorwart. Negativ: Er hat mehr kassiert als erwartet."],
+  [["zu-null-spiele", "zu null", "zu-null-spiele (torwart)"], "Zu-null-Spiele", "Spiele ohne Gegentor, in denen der Torwart (fast) durchgespielt hat."],
+  [["tacklings"], "Tacklings", "Zweikämpfe am Boden, bei denen ein Spieler dem Gegner den Ball abnehmen will."],
+  [["erfolgreiche tacklings"], "Erfolgreiche Tacklings", "Anteil der Tacklings, bei denen der Ball gewonnen wurde."],
+  [["abgefangene bälle"], "Abgefangene Bälle", "Gegnerische Pässe, die abgefangen wurden (Interceptions)."],
+  [["klärungen"], "Klärungen", "Bälle, die aus der Gefahrenzone weggeschlagen wurden."],
+  [["passquote"], "Passquote", "Anteil der Pässe, die beim Mitspieler angekommen sind."],
+  [["flankenquote"], "Flankenquote", "Anteil der Flanken, die einen Mitspieler erreicht haben."],
+  [["lange bälle"], "Lange Bälle", "Weite Pässe über etwa 30 Meter."],
+  [["ballbesitz", "ballbesitz ø"], "Ballbesitz", "Anteil der Spielzeit mit dem Ball, aus den Pässen beider Teams geschätzt."],
+  [["elo"], "Elo-Wertung", "Unsere eigene Stärke-Zahl für jedes Team. Nach jedem Spiel gibt der Verlierer Punkte an den Sieger ab: viele, wenn ein Außenseiter gewinnt, wenige bei einem Favoritensieg. Höhere Siege zählen mehr, Heimvorteil ist eingerechnet. Daraus berechnen wir die Siegchancen."],
+  [["pz.", "perzentil"], "Perzentil", "Wie viel Prozent der Spieler auf derselben Position der Spieler in diesem Wert übertrifft. 90 = Top 10 %, 50 = Durchschnitt."],
+  [["gefoult worden", "gefoult"], "Gefoult worden", "Wie oft der Spieler gefoult wurde. Hoch bei dribbelstarken Spielern."],
+  [["fouls", "fouls begangen", "wenig fouls"], "Fouls", "Begangene Fouls. In den Kreisen gilt: weniger ist besser."],
+  [["abseits", "wenig abseits"], "Abseits", "Wie oft der Spieler oder das Team im Abseits stand."],
+  [["minuten pro tor"], "Minuten pro Tor", "Spielminuten geteilt durch Tore: alle wie viele Minuten der Spieler trifft. Niedrig ist gut."],
+  [["sch"], "Sch", "Schüsse"], [["t"], "T", "Tore"], [["v"], "V", "Vorlagen"], [["st"], "ST", "Spieltag"],
+  [["sp"], "Sp", "Spiele"], [["pkt"], "Pkt", "Punkte"], [["diff"], "Diff", "Tordifferenz"], [["s-u-n"], "S-U-N", "Siege, Unentschieden, Niederlagen"],
+  [["form"], "Form", "Die letzten fünf Spiele, das neueste rechts. S = Sieg, U = Unentschieden, N = Niederlage."],
+  [["wert"], "Fairplay-Wert", "Gelb zählt 1 Punkt, Gelb-Rot 3, Rot 5. Weniger ist fairer."],
+  [["auslastung"], "Auslastung", "Durchschnittliche Zuschauer geteilt durch die Stadionkapazität."],
+  [["marktwert", "kaderwert"], "Marktwert", "Geschätzter Wert laut Transfermarkt-Community. Stand Juni 2026, da neuere Daten nicht frei verfügbar sind."],
+];
+const GLOSS_MAP = new Map();
+GLOSS.forEach(([keys, title, text]) => keys.forEach((k) => GLOSS_MAP.set(k, [title, text])));
+const tipKey = (s) => s.replace(/\s+/g, " ").trim().toLowerCase();
+function markTips(root) {
+  root.querySelectorAll(".kv .k, th, .kpi span, .statrow .lbl span, .glossable").forEach((el) => {
+    if (el.dataset.tip || el.querySelector("[data-tip]")) return;
+    const first = el.firstChild, mixed = first?.nodeType === 3 && el.children.length;
+    const txt = first?.nodeType === 3 ? first.textContent : el.textContent;
+    const g = GLOSS_MAP.get(tipKey(txt || ""));
+    if (!g) return;
+    let target = el;
+    if (mixed) { target = document.createElement("span"); target.textContent = first.textContent; first.replaceWith(target); }
+    target.dataset.tip = tipKey(txt); target.classList.add("hastip");
+  });
+}
+function showTip(key, anchor) {
+  const g = GLOSS_MAP.get(key); if (!g) return;
+  let box = $("#tip");
+  if (!box) { box = document.createElement("div"); box.id = "tip"; document.body.appendChild(box); }
+  box.innerHTML = `<b>${esc(g[0])}</b><p>${esc(g[1])}</p>`;
+  box.className = "show";
+  const r = anchor.getBoundingClientRect(), bw = Math.min(340, innerWidth - 24);
+  box.style.width = bw + "px";
+  box.style.left = Math.max(12, Math.min(innerWidth - bw - 12, r.left + r.width / 2 - bw / 2)) + "px";
+  const h = box.offsetHeight, below = r.bottom + 8 + h < innerHeight - 90;
+  box.style.top = (below ? r.bottom + 8 : Math.max(12, r.top - h - 8)) + "px";
+}
+const explain = (label) => { const g = GLOSS_MAP.get(tipKey(label)); return g ? `<div class="explain"><b>${esc(g[0])}:</b> ${esc(g[1])}</div>` : ""; };
+const hideTip = () => { const b = $("#tip"); if (b) b.className = ""; };
+document.addEventListener("click", (e) => {
+  const t = e.target.closest("[data-tip]");
+  const open = $("#tip.show");
+  if (t && !(open && open.dataset.for === t.dataset.tip)) { e.stopImmediatePropagation(); showTip(t.dataset.tip, t); $("#tip").dataset.for = t.dataset.tip; return; }
+  if (open) { hideTip(); $("#tip").dataset.for = ""; if (!t) return; e.stopImmediatePropagation(); }
+}, true);
+addEventListener("scroll", hideTip, { passive: true });
 
 /* ================================================================ Events */
 document.addEventListener("click", (e) => {

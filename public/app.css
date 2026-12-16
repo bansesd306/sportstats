@@ -83,7 +83,7 @@ select { padding-right: 28px; background-image: linear-gradient(45deg, transpare
 /* ---------- Spiele ---------- */
 .mdbar { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
 .mdbar .arrow { width: 38px; height: 38px; border-radius: 12px; background: var(--card); display: grid; place-items: center; flex: none; font-size: 20px; }
-.mdbar .scroller { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; flex: 1; scroll-behavior: smooth; }
+.mdbar .scroller { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; flex: 1; }
 .mdbar .md { flex: none; width: 38px; height: 38px; border-radius: 12px; background: var(--card); color: var(--muted); font-weight: 700; font-size: 13px; display: grid; place-items: center; position: relative; }
 .mdbar .md.cur::after { content: ""; position: absolute; bottom: 4px; width: 4px; height: 4px; border-radius: 50%; background: var(--accent); }
 .mdbar .md.on { background: var(--text); color: var(--bg); }
@@ -208,3 +208,41 @@ select { padding-right: 28px; background-image: linear-gradient(45deg, transpare
 .stadium img { width: 100%; aspect-ratio: 16/9; object-fit: cover; display: block; background: var(--card2); }
 .stadium { overflow: hidden; }
 .btn { display: inline-flex; align-items: center; padding: 9px 14px; border-radius: 999px; background: var(--card2); color: var(--accent); font-weight: 700; font-size: 13px; }
+
+.hastip { text-decoration: underline dotted #ffffff40; text-underline-offset: 3px; cursor: help; }
+th.hastip { text-decoration-color: #ffffff30; }
+#tip { position: fixed; z-index: 60; background: #1b2531f2; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border: 1px solid #ffffff1a; border-radius: 14px; padding: 12px 14px; box-shadow: 0 12px 40px #0009; opacity: 0; pointer-events: none; transform: translateY(4px); transition: opacity .15s, transform .15s; }
+#tip.show { opacity: 1; transform: none; pointer-events: auto; }
+#tip b { font-size: 14px; display: block; margin-bottom: 4px; color: var(--accent); }
+#tip p { margin: 0; font-size: 13px; line-height: 1.5; color: #d5dde4; }
+.explain { font-size: 12.5px; line-height: 1.5; color: #b9c4ce; background: #ffffff08; border-radius: 12px; padding: 10px 12px; margin: 0 0 12px; }
+.explain b { color: var(--text); }
+details.lex { border-bottom: 1px solid #ffffff0d; }
+details.lex summary { padding: 12px 14px; font-weight: 600; font-size: 14px; list-style: none; cursor: pointer; display: flex; justify-content: space-between; }
+details.lex summary::after { content: "+"; color: var(--muted); }
+details.lex[open] summary::after { content: "–"; }
+details.lex p { margin: 0; padding: 0 14px 12px; font-size: 13px; line-height: 1.55; color: #c3cdd6; }
+
+/* ---------- Feinschliff ---------- */
+body { background: radial-gradient(120% 60% at 50% -10%, #12312a 0%, transparent 55%), var(--bg); background-attachment: fixed; }
+.top { background: linear-gradient(#0b0f14f2, #0b0f14d9); }
+.brand { display: flex; align-items: center; gap: 7px; }
+.brand .logo { width: 28px; height: 28px; border-radius: 9px; background: linear-gradient(135deg, #36e2a0, #1f9e72); display: grid; place-items: center; color: #06231a; box-shadow: 0 4px 14px #36e2a044; }
+.brand .logo svg { width: 18px; height: 18px; stroke-width: 2.2; }
+.card { background: linear-gradient(180deg, #17202a, #131a22); border: 1px solid #ffffff0c; box-shadow: 0 1px 0 #ffffff08 inset, 0 6px 18px #00000033; }
+.h { color: #9fb0bf; }
+.h::before { content: ""; width: 3px; height: 13px; border-radius: 2px; background: var(--accent); opacity: .85; }
+.lg.on { background: var(--accent-d); color: var(--accent); box-shadow: inset 0 0 0 1px #36e2a044; }
+.mdbar .md { transition: background .15s, color .15s; }
+.mdbar .md.on { background: var(--accent-d); color: var(--accent); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.mdbar .arrow:active, .mdbar .md:active, .seg button:active, .lg:active { transform: scale(.94); }
+.seg button, .lg, .mdbar .arrow { transition: transform .1s, background .15s, color .15s; }
+.match .crest { width: 28px; height: 28px; }
+.card.tap:active, a.card:active, .match:active { transform: scale(.985); }
+.card.tap, a.card { transition: transform .12s; }
+#view > * { animation: fadein .22s ease-out both; }
+@keyframes fadein { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.kpi { background: linear-gradient(180deg, #1a232d, #151c24); border: 1px solid #ffffff0a; }
+.kpi b { letter-spacing: -.3px; }
+.tbl thead th { color: #7f8f9d; }
+.hero { box-shadow: 0 10px 30px #00000055; }
