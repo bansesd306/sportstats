@@ -12,6 +12,8 @@ import random
 from collections import Counter, defaultdict
 from pathlib import Path
 
+import roles
+
 BUCKETS = ["1-15", "16-30", "31-45+", "46-60", "61-75", "76-90+"]
 HOME_ADV = 40
 
@@ -317,4 +319,5 @@ def derive_all(data_dir: Path, write) -> dict:
         if ratings and table:
             write(f"{slug}/forecast.json", forecast(matches, table, ratings, zones))
         done[slug] = len(matches)
+    roles.run(data_dir, write)
     return done
