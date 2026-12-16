@@ -380,8 +380,28 @@ def estimate_ranking(data: Path) -> list[dict]:
     return out
 
 
+def fetch_comp_logos(write) -> int:
+    """Wettbewerbs-Zeichen (Liga- und Pokallogos) aus den ESPN-Scoreboards -> cups/comps.json."""
+    codes = {**{k: v["code"] for k, v in CUPS.items()}, **espn.ESPN}
+    out = {}
+    for cid, code in codes.items():
+        try:
+            lgs = espn.jget(f"{espn.SITE}/{code}/scoreboard").get("leagues") or []
+            logos = (lgs[0].get("logos") if lgs else None) or []
+            dark = next((l["href"] for l in logos if "dark" in (l.get("rel") or []) and l.get("href")), None)
+            out[cid] = dark or next((l["href"] for l in logos if l.get("href")), None)
+        except Exception as e:  # noqa: BLE001
+            print(f"[hinweis] Wettbewerbslogo {cid}: {e}")
+        time.sleep(0.2)
+    out = {k: v for k, v in out.items() if v}
+    if out:
+        write("cups/comps.json", out)
+    return len(out)
+
+
 def run_all(data: Path, write, season: int) -> dict:
     info, errors = {}, []
+    info["logos"] = fetch_comp_logos(write)
     for cid in CUPS:
         try:
             info[cid] = run_cup(cid, data, write, season)
