@@ -1,5 +1,5 @@
 // App-Dateien: erst Cache, Daten: immer zuerst Netz (offline: letzter Stand)
-const CACHE = "statz-202612161720b";
+const CACHE = "statz-202612161800";
 const SHELL = ["./", "index.html", "app.css", "app.js", "manifest.webmanifest", "icons/icon.svg"];
 
 self.addEventListener("install", (e) => {
