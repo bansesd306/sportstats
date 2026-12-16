@@ -549,7 +549,7 @@ async function vorbericht(m, h, a, colors, teams, matches, done) {
   out += `<div class="h">Saison im Vergleich</div><div class="card tight list">
     ${ph && pa ? kv("Tabellenplatz", `${ph.pos}. (${ph.pts} P.)`, `${pa.pos}. (${pa.pts} P.)`) : ""}
     ${kv("Elo", eh?.elo, ea?.elo)}${kv("Punkte letzte 5", th?.form5?.pts, ta?.form5?.pts)}${kv("Tore letzte 5", th?.form5 && `${th.form5.gf}:${th.form5.ga}`, ta?.form5 && `${ta.form5.gf}:${ta.form5.ga}`)}
-    ${kv("Heim / Auswärts (S-U-N)", th && `${th.home[0]}-${th.home[1]}-${th.home[2]}`, ta && `${ta.away[0]}-${ta.away[1]}-${ta.away[2]}`)}</div>`;
+    ${kv("Heim / Ausw. (S-U-N)", th && `${th.home[0]}-${th.home[1]}-${th.home[2]}`, ta && `${ta.away[0]}-${ta.away[1]}-${ta.away[2]}`)}</div>`;
 
   // Entwicklung der letzten Jahre
   out += seasonsChart(H.f, A.f, h, a, colors);
@@ -639,11 +639,17 @@ function seasonsChart(fh, fa, h, a, colors) {
   };
   const tier2 = maxY > n1 ? `<rect x="0" y="${Y(n1 + 0.5)}" width="${W}" height="${H - bot - Y(n1 + 0.5)}" fill="#ffffff08"/><text x="4" y="${Y(n1 + 0.5) + 11}" font-size="9" fill="#8696a5">2. Liga</text>` : "";
   const labels = years.map((y, i) => (i % 2 === years.length % 2 || years.length <= 7 ? `<text x="${X(i)}" y="${H - 6}" text-anchor="middle" font-size="9" fill="#8696a5">${String(y).slice(2)}/${String(+y + 1).slice(2)}</text>` : "")).join("");
-  const rows = years.slice().reverse().slice(0, 8).map((y) => { const c = (s) => (s ? `${s.pos}.${s.tier === 2 ? ` <span class="tiny dim">${esc(s.lg)}</span>` : ""}<span class="tiny muted"> ${s.pts} P.</span>` : `<span class="dim">–</span>`);
-    return `<div class="kv"><span class="v" style="width:118px;text-align:left">${c(sh[y])}</span><span class="k" style="text-align:center">${String(y).slice(2)}/${String(+y + 1).slice(2)}</span><span class="v" style="width:118px">${c(sa[y])}</span></div>`; }).join("");
+  const LG2 = { "2. Bundesliga": "2. BL", "Championship": "Champ.", "La Liga 2": "LaLiga 2", "Serie B": "Serie B", "Ligue 2": "Ligue 2" };
+  const cell = (x, right) => {
+    if (!x) return `<div class="ss ${right ? "r" : ""}"><span class="dim">–</span></div>`;
+    const gd = x.gf - x.ga;
+    return `<div class="ss ${right ? "r" : ""}"><div class="sp"><b>${x.pos}.</b>${x.tier === 2 ? `<span class="tier">${esc(LG2[x.lg] || x.lg)}</span>` : ""}</div><div class="sd">${x.pts} Punkte · TD ${gd > 0 ? "+" : ""}${gd}</div></div>`;
+  };
+  const rows = years.slice().reverse().slice(0, 8).map((y) => `<div class="srow">${cell(sh[y], false)}<span class="sy">${String(y).slice(2)}/${String(+y + 1).slice(2)}</span>${cell(sa[y], true)}</div>`).join("");
+  const shead = `<div class="srow shead"><div class="ss"><span class="row">${crest(h, "sm")}<b class="ell">${esc(h.short || h.name)}</b></span></div><span class="sy"></span><div class="ss r"><span class="row" style="justify-content:flex-end">${crest(a, "sm")}<b class="ell">${esc(a.short || a.name)}</b></span></div></div>`;
   return `<div class="h">Die letzten Jahre</div><div class="card"><svg viewBox="0 0 ${W} ${H}" class="chart" style="height:auto">${tier2}<line x1="0" x2="${W}" y1="${Y(1)}" y2="${Y(1)}" stroke="#ffffff10"/>${line(sh, colors[0])}${line(sa, colors[1])}${labels}</svg>
     <div class="legend"><span><i style="background:${colors[0]}"></i>${esc(h.short)}</span><span><i style="background:${colors[1]}"></i>${esc(a.short)}</span><span>Abschlussplatz je Saison</span></div></div>
-    <div class="card tight list">${rows}</div>`;
+    <div class="card tight list seasons">${shead}${rows}</div>`;
 }
 
 function eloProb(elo, m) {
@@ -1781,7 +1787,7 @@ async function vMehr() {
   return facts + lex + `<div class="h">Datenstand</div><div class="card tight list">${src || `<div class="kv muted">Noch keine Daten</div>`}</div>
     <div class="h">Woher die Daten kommen</div><div class="card small" style="line-height:1.6">Spiele, Aufstellungen, Spielstatistiken, Kader und Schüsse: ESPN.<br>Bundesliga-Laufdaten, offizielles xG und Formationen: bundesliga.com.<br>Schlagzeilen: RSS-Feeds von kicker, Sportschau, 11FREUNDE, BBC und ESPN.<br>xG, xA, xPts: eigenes Modell, trainiert auf 6.400 Schüssen aus StatsBomb Open Data.<br>Marktwerte und Fotos: Transfermarkt-Datensatz von dcaribou (Stand Juni 2026).<br>Zweikämpfe, Kopfballduelle und Tacklings: StatsHub, täglich über Claude abgerufen.<br>Zweitmeinung bei den Prognosen: football-charts.com.<br>Elo, Prognosen, Serien: eigene Berechnung.</div>
     <div class="h">Daten holen (FotMob, Sofascore)</div><a class="card tap" style="display:block" href="upload.html"><b style="color:var(--accent)">GitHub-Schlüssel für den Knopf eintragen →</b><div class="small muted" style="margin-top:4px">Einmalig, damit der Knopf die Daten selbst speichern kann.</div></a><a class="card tap" style="display:block" href="import.html"><b style="color:var(--accent)">Daten holen →</b><div class="small muted" style="margin-top:4px">Lesezeichen, mit dem du Statistikseiten selbst an Statz übergibst.</div></a>
-    <div class="h">Version</div><div class="card small">App-Stand 17.12. 00:35 UTC</div>
+    <div class="h">Version</div><div class="card small">App-Stand 17.12. 00:55 UTC</div>
     <div class="h">Als App installieren</div>${isApp() ? `<div class="card small">✓ Statz läuft als App, ohne Browser-Leiste.</div>` : `${installPrompt ? `<button class="card tap" style="width:100%;text-align:center;font-weight:800;color:var(--accent)" data-install>Statz als App installieren</button>` : ""}<div class="card small" style="line-height:1.6">Dann liegt Statz als eigenes Symbol auf dem Startbildschirm und öffnet sich ohne Chrome-Leiste.<br><b>Android:</b> in Chrome oben rechts auf ⋮ tippen, dann „App installieren“ (oder „Zum Startbildschirm hinzufügen“ → „Installieren“).<br><b>iPhone:</b> in Safari auf Teilen tippen, dann „Zum Home-Bildschirm“.</div>`}`;
 }
 
