@@ -370,9 +370,10 @@ def tm_lookup(idx: dict, p: dict) -> dict | None:
 
 # ------------------------------------------------------- Aggregation
 
-def aggregate(details: list[dict], teams: dict) -> tuple[dict, dict]:
+def aggregate(details: list[dict], teams: dict) -> tuple[dict, dict, dict]:
     P: dict[str, dict] = {}
     T: dict[str, dict] = {}
+    LOG: dict[str, dict] = defaultdict(lambda: {"games": [], "shots": []})
     for m in details:
         if m.get("state") != "post":
             continue
@@ -402,6 +403,12 @@ def aggregate(details: list[dict], teams: dict) -> tuple[dict, dict]:
                     continue
                 r = P.setdefault(p["id"], defaultdict(float, {"id": p["id"], "name": p["name"], "tid": tid}))
                 r["tid"] = tid
+                my_sh = [x for x in m["shots"] if x.get("pid") == p["id"]]
+                LOG[p["id"]]["games"].append([m["id"], sides[opp], side[0], p["min"], p.get("g") or 0, p.get("a") or 0,
+                                              p.get("sh") or 0, p.get("sot") or 0, round(sum(x["xg"] for x in my_sh), 2),
+                                              round(sum(x["xg"] for x in m["shots"] if x.get("aid") == p["id"]), 2),
+                                              p.get("yc") or 0, p.get("rc") or 0, 1 if p["start"] else 0, gf, ga])
+                LOG[p["id"]]["shots"].extend([[x["x"], x["y"], x["xg"], x["res"][0], 1 if x["head"] else 0] for x in my_sh if x["x"] is not None])
                 r["apps"] += 1
                 r["starts"] += 1 if p["start"] else 0
                 r["min"] += p["min"]
@@ -452,7 +459,7 @@ def aggregate(details: list[dict], teams: dict) -> tuple[dict, dict]:
             if isinstance(v, float):
                 t[k] = round(v, 2) if not v.is_integer() else int(v)
         teamstats[tid] = t
-    return players, teamstats
+    return players, teamstats, dict(LOG)
 
 
 def xpts_from_shots(a: list[float], b: list[float]) -> float:
@@ -566,7 +573,8 @@ def run_league(slug: str, data: Path, write, season: int, full: bool, tm_idx: di
         write(f"{slug}/squads.json", squads)
     info["squads"] = len(squads)
 
-    players, teamstats = aggregate(details, teams)
+    players, teamstats, logs = aggregate(details, teams)
+    write(f"{slug}/playerlogs.json", logs)
     bio = {p["id"]: (tid, p) for tid, sq in squads.items() for p in sq}
     for pid_, r in players.items():
         if pid_ in bio:
