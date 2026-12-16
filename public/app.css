@@ -149,7 +149,7 @@ select { padding-right: 28px; background-image: linear-gradient(45deg, transpare
 .tbl tr.tap:active td { background: #ffffff08; }
 .tbl th.sort { cursor: pointer; } .tbl th.sorted { color: var(--accent); }
 .tbl td b { font-weight: 800; }
-.zone { width: 3px; height: 18px; border-radius: 2px; display: inline-block; vertical-align: middle; margin-right: 6px; background: transparent; }
+.zone { width: 4px; height: 18px; border-radius: 2px; display: inline-block; vertical-align: middle; margin-right: 6px; background: transparent; }
 .z-cl { background: var(--blue); } .z-el { background: var(--orange); } .z-ecl { background: #b48cff; } .z-pl { background: var(--amber); } .z-rel { background: var(--red); }
 .tblwrap { background: var(--card); border-radius: var(--r); overflow-x: auto; border: 1px solid #ffffff08; }
 .form { display: inline-flex; gap: 3px; }
@@ -405,3 +405,25 @@ details.fold[open] > summary { border-bottom: 1px solid #ffffff0d; }
 details.fold .foldin { padding: 10px 10px 2px; }
 details.fold .foldin > .card { background: transparent; margin-bottom: 8px; }
 details.fold .foldin .kpis { margin-left: 0; margin-right: 0; }
+
+/* ---------- Pokale & Europa-Plätze ---------- */
+.lgsep { flex: none; width: 1px; margin: 6px 2px; background: var(--line2); }
+.mdbar .md.wide { width: auto; padding: 0 12px; white-space: nowrap; }
+.match .tieline { grid-column: 1 / -1; text-align: center; font-size: 12px; font-weight: 600; color: var(--muted); margin-top: -4px; }
+.zone.up-cl { background: linear-gradient(var(--blue) 50%, var(--orange) 50%); }
+.zone.up-el { background: linear-gradient(var(--orange) 50%, #b48cff 50%); }
+.zone.maybe { background: repeating-linear-gradient(#b48cff 0 3px, transparent 3px 6px); }
+.zone.z-out { background: var(--dim); }
+.tbl .de span, .tie .de .ell { color: var(--accent); }
+.euro { padding: 4px 14px 12px; }
+.eitem { padding: 10px 0; border-bottom: 1px solid var(--line); opacity: .75; }
+.eitem.on { opacity: 1; }
+.eitem b { font-size: 14px; }
+.eitem p { margin: 4px 0 0; font-size: 13.5px; line-height: 1.5; color: #c9d3dc; }
+.tie { display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); align-items: center; gap: 8px; padding: 11px 12px; }
+.tie .tn { display: flex; align-items: center; gap: 7px; min-width: 0; font-weight: 600; font-size: 14px; }
+.tie .tn.l { justify-content: flex-end; text-align: right; }
+.tie .tn.win { font-weight: 800; } .tie .tn.loser { color: var(--muted); opacity: .75; }
+.tie .ts { display: flex; flex-direction: column; align-items: center; min-width: 70px; }
+.tie .ts b { font-size: 18px; font-variant-numeric: tabular-nums; }
+.tie .ts small { font-size: 11px; color: var(--muted); }
