@@ -5,7 +5,7 @@ name: StatsHub übernehmen
 on:
   push:
     branches: ["claude/**"]
-    paths: ["inbox/statshub.json"]
+    paths: ["inbox/statshub.json", "inbox/statshub_mv.json"]
   workflow_dispatch:
 
 permissions:
@@ -30,16 +30,25 @@ jobs:
         run: |
           if [ ! -f scripts/statshub_import.py ]; then echo "Import-Skript noch nicht auf main – nichts zu tun"; echo "SKIP=1" >> "$GITHUB_ENV"; exit 0; fi
           git fetch --depth 1 origin "${{ github.sha }}"
-          git show "${{ github.sha }}:inbox/statshub.json" > inbox/statshub.json
-          python -c "import json; d = json.load(open('inbox/statshub.json')); assert d.get('leagues'), 'leer'"
-      - if: env.SKIP != '1'
+          if git cat-file -e "${{ github.sha }}:inbox/statshub.json" 2>/dev/null; then
+            git show "${{ github.sha }}:inbox/statshub.json" > inbox/statshub.json
+            python -c "import json; d = json.load(open('inbox/statshub.json')); assert d.get('leagues'), 'leer'"
+            echo "HAS_STATS=1" >> "$GITHUB_ENV"
+          fi
+          if git cat-file -e "${{ github.sha }}:inbox/statshub_mv.json" 2>/dev/null && [ -f scripts/mv_import.py ]; then
+            git show "${{ github.sha }}:inbox/statshub_mv.json" > inbox/statshub_mv.json
+            echo "HAS_MV=1" >> "$GITHUB_ENV"
+          fi
+      - if: env.SKIP != '1' && env.HAS_STATS == '1'
         run: python scripts/statshub_import.py inbox/statshub.json
+      - if: env.SKIP != '1' && env.HAS_MV == '1'
+        run: python scripts/mv_import.py inbox/statshub_mv.json
       - name: Speichern
         if: env.SKIP != '1'
         run: |
           git config user.name "sportstats-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add inbox/statshub.json public/data
+          git add inbox public/data
           if git diff --cached --quiet; then echo "Keine Änderungen"; exit 0; fi
           git commit -m "StatsHub-Daten übernommen"
           git pull --rebase -X theirs origin main
