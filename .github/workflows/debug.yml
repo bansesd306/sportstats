@@ -1,0 +1,16 @@
+name: Quellen testen
+on: workflow_dispatch
+jobs:
+  d:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
+          t() { echo "== $1"; curl -s -m 25 -A "$UA" -o out -w "%{http_code} %{content_type}\n" "$2" || echo timeout; head -c 250 out | tr '\n' ' '; echo; }
+          t fotmob-leagues "https://www.fotmob.com/api/leagues?id=54"
+          t fotmob-data-leagues "https://www.fotmob.com/api/data/leagues?id=54"
+          t sofascore-api "https://api.sofascore.com/api/v1/unique-tournament/35/seasons"
+          t sofascore-www "https://www.sofascore.com/api/v1/unique-tournament/35/seasons"
+          t fbref "https://fbref.com/en/comps/20/Bundesliga-Stats"
+          t transfermarkt "https://www.transfermarkt.de/bundesliga/startseite/wettbewerb/L1"
+          t understat-page "https://understat.com/league/Bundesliga"
