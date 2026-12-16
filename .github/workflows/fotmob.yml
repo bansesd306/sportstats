@@ -24,6 +24,7 @@ jobs:
       - run: |
           if [ -f inbox/fotmob.json ]; then python scripts/fotmob_import.py inbox/fotmob.json; fi
           if [ -f inbox/sofascore.json ] && [ -f scripts/sofascore_import.py ]; then python scripts/sofascore_import.py inbox/sofascore.json; fi
+          if [ -f inbox/statshub.json ]; then python scripts/statshub_import.py inbox/statshub.json; fi
       - name: Speichern
         run: |
           git config user.name "sportstats-bot"

@@ -61,6 +61,16 @@ const L = async (f) => {
       const addO = (p) => { const x = fm.players[p.id]; if (!x) return; for (const [k, src, i] of OPTA_FIELDS) if (x[src]?.[i] != null) p[k] = x[src][i]; };
       if (Array.isArray(d)) d.forEach(addO); else Object.values(d).forEach((arr) => (arr || []).forEach(addO));
     }
+    // StatsHub (tägliche Bestenlisten): Tacklings überall, Zweikämpfe/Kopfballduelle dort, wo keine DFL-Werte da sind
+    const sh = await load(`${S.lg}/statshub.json`);
+    if (sh?.players) {
+      const addS = (p) => {
+        const x = sh.players[p.id]; if (!x) return;
+        if (x.tackles) p.s_tackles = x.tackles[0];
+        if (S.lg !== "bl1") { if (x.duelsWon && p.duelsWon == null) p.duelsWon = x.duelsWon[0]; if (x.aerialsWon && p.aerialWon == null) p.aerialWon = x.aerialsWon[0]; }
+      };
+      if (Array.isArray(d)) d.forEach(addS); else Object.values(d).forEach((arr) => (arr || []).forEach(addS));
+    }
   }
   return d;
 };
@@ -810,8 +820,20 @@ async function vSpieler(id) {
       }).join("")}</tbody></table></div><p class="note">* eingewechselt · ST = Spieltag</p>`;
   }
   const opta = await optaSections(id, p, pool, isGK);
-  return hero + tog + pcNote + sections + `<p class="note">xG und xA kommen aus unserem eigenen Modell.</p>` + opta + shotHtml + logHtml +
+  return hero + tog + pcNote + sections + `<p class="note">xG und xA kommen aus unserem eigenen Modell.</p>` + (await statshubSection(id, p)) + opta + shotHtml + logHtml +
     `<button class="card tap" style="width:100%;text-align:center;font-weight:700;color:var(--accent)" data-pickplayer="${id}">${S.picks.includes(id) ? "✓ Für Vergleich gewählt" : "Mit anderem Spieler vergleichen"}</button>`;
+}
+
+/* Zweikämpfe & Tacklings aus StatsHub (tägliche Bestenlisten, nur die Besten der Liga) */
+async function statshubSection(id, p) {
+  const sh = await L("statshub.json"), x = sh?.players?.[id];
+  if (!x) return "";
+  const rows = [["duelsWon", "Gewonnene Zweikämpfe"], ["aerialsWon", "Gewonnene Kopfballduelle"], ["tackles", "Tacklings"]]
+    .filter(([k]) => x[k] && !(p.dist != null && k !== "tackles"))
+    .map(([k, l]) => { const [v, rank, min] = x[k]; return `<div class="kv"><span class="k">${l}</span><span class="v">${S.playerP90 && min ? f2((v / min) * 90) : int(v)}</span><span class="pct"><span class="pchip" style="background:${pcColor(Math.max(0, 100 - (rank - 1) * 2.5))}">#${rank}</span></span></div>`; });
+  if (!rows.length) return "";
+  return `<div class="h">Zweikämpfe & Tacklings</div><div class="card tight"><div class="list">${rows.join("")}</div></div>
+    <p class="note">Quelle: StatsHub${sh.at ? `, Stand ${dt(sh.at, { day: "2-digit", month: "2-digit" })}` : ""} · Die Zahl im Kreis ist der Platz in der Liga (gezählt werden nur die besten ${Math.max(...Object.values(sh.n || { a: 30 }))}).</p>`;
 }
 
 /* Opta-Werte aus FotMob (über den Daten-Knopf geladen) */
@@ -854,11 +876,11 @@ async function optaSections(id, p, pool, isGK) {
 /* ================================================================ Statistiken (Ranglisten) */
 const CAT_ICON = { g: '<i class="ic">⚽</i>', ga: '<i class="ic">⚽</i>', headG: '<i class="ic">⚽</i>', penG: '<i class="ic">⚽</i>', a: '<i class="ic">👟</i>', kp: '<i class="ic">👟</i>',
   sv: '<i class="ic">🧤</i>', cs: '<i class="ic">🧤</i>', savePct: '<i class="ic">🧤</i>', gPrevented: '<i class="ic">🧤</i>', yc: '<span class="yc"></span>', rc: '<span class="rc"></span>',
-  dist: '<i class="ic">🏃</i>', sprints: '<i class="ic">⚡</i>', intRuns: '<i class="ic">⚡</i>', speed: '<i class="ic">⚡</i>', duelsWon: '<i class="ic">💪</i>', duelPct: '<i class="ic">💪</i>', aerialWon: '<i class="ic">💪</i>' };
+  dist: '<i class="ic">🏃</i>', sprints: '<i class="ic">⚡</i>', intRuns: '<i class="ic">⚡</i>', speed: '<i class="ic">⚡</i>', duelsWon: '<i class="ic">💪</i>', duelPct: '<i class="ic">💪</i>', aerialWon: '<i class="ic">💪</i>', s_tackles: '<i class="ic">💪</i>' };
 const LEADER_CATS = [
   ["g", "Tore"], ["a", "Vorlagen"], ["ga", "Tore + Vorlagen"], ["xg", "xG"], ["npxg", "xG ohne Elfmeter"], ["xa", "xA"], ["xgxa", "xG + xA"], ["gmxg", "Tore minus xG"],
   ["sh", "Schüsse"], ["sot", "Schüsse aufs Tor"], ["kp", "Schussvorlagen"], ["boxSh", "Schüsse im Strafraum"], ["headG", "Kopfballtore"], ["fs", "Gefoult worden"], ["fc", "Fouls"], ["yc", "Gelbe Karten"], ["rc", "Rote Karten"], ["off", "Abseits"],
-  ["dist", "Laufdistanz (km)"], ["sprints", "Sprints"], ["intRuns", "Intensive Läufe"], ["speed", "Top-Speed (km/h)"], ["duelsWon", "Gewonnene Zweikämpfe"], ["duelPct", "Zweikampfquote"], ["aerialWon", "Gewonnene Kopfballduelle"], ["ballActions", "Ballaktionen"], ["passPct", "Passquote"],
+  ["dist", "Laufdistanz (km)"], ["sprints", "Sprints"], ["intRuns", "Intensive Läufe"], ["speed", "Top-Speed (km/h)"], ["duelsWon", "Gewonnene Zweikämpfe"], ["duelPct", "Zweikampfquote"], ["aerialWon", "Gewonnene Kopfballduelle"], ["s_tackles", "Tacklings"], ["ballActions", "Ballaktionen"], ["passPct", "Passquote"],
   ["o_rating", "FotMob-Bewertung (Opta)"], ["o_drib", "Erfolgreiche Dribblings pro 90 (Opta)"], ["o_dribPct", "Dribbling-Erfolgsquote (Opta)"], ["o_chances", "Kreierte Chancen (Opta)"], ["o_bcc", "Großchancen kreiert (Opta)"],
   ["o_bcm", "Großchancen vergeben (Opta)"], ["o_boxT", "Ballkontakte im Strafraum pro 90 (Opta)"], ["o_accPass", "Angekommene Pässe pro 90 (Opta)"], ["o_passPct", "Passquote (Opta)"], ["o_longPct", "Quote lange Bälle (Opta)"],
   ["o_int", "Abgefangene Bälle pro 90 (Opta)"], ["o_clear", "Klärungen pro 90 (Opta)"], ["o_block", "Geblockte Schüsse pro 90 (Opta)"], ["o_possWonAtt", "Ballgewinne im letzten Drittel pro 90 (Opta)"],
@@ -874,8 +896,8 @@ const OVERVIEW = [
   ["Tore & Abschluss", ["g", "xg", "npxg", "sh", "sot", "o_boxT", "o_bcm"]],
   ["Vorlagen & Kreativität", ["a", "ga", "xa", "kp", "o_chances", "o_bcc"]],
   ["Dribblings & Passspiel", ["o_drib", "o_dribPct", "o_accPass", "o_passPct", "o_longPct"]],
-  ["Laufen & Zweikämpfe (DFL)", ["dist", "sprints", "speed", "duelsWon", "aerialWon"]],
-  ["Defensive", ["o_int", "o_possWonAtt", "o_clear", "o_block"]],
+  ["Laufen & Zweikämpfe", ["dist", "sprints", "speed", "duelsWon", "aerialWon"]],
+  ["Defensive", ["s_tackles", "o_int", "o_possWonAtt", "o_clear", "o_block"]],
   ["Torhüter", ["sv", "cs", "gPrevented", "savePct"]],
   ["Bewertung & Disziplin", ["o_rating", "fs", "fc", "yc", "rc"]],
 ];
@@ -903,7 +925,7 @@ async function statsOverview(teams) {
   };
   return `<p class="note" style="margin-top:0">Wische in jeder Reihe zur Seite für weitere Werte.</p>` + OVERVIEW.map(([title, keys]) => { const h = keys.map(block).join(""); return h ? `<div class="h">${title}</div><div class="ovrow">${h}</div>` : ""; }).join("") +
     `<div class="h">Teams</div><div class="ovrow">` + [["xg", "xG"], ["opp_xg", "Wenigste xG gegen", true], ["possessionPct", "Ballbesitz"], ["passPct", "Passquote"], ["totalShots", "Schüsse"], ["totalTackles", "Tacklings"]].map(([k, l, lo]) => tblock(k, l, lo)).join("") + `</div>` +
-    `<p class="note">Tippe auf „Alle →“ für die komplette Rangliste mit Filtern. Quoten und Opta-Werte erst ab 450 Minuten.</p>`;
+    `<p class="note">Tippe auf „Alle →“ für die komplette Rangliste mit Filtern. Quoten und Opta-Werte erst ab 450 Minuten. Tacklings${S.lg === "bl1" ? "" : ", Zweikämpfe und Kopfballduelle"} kommen täglich von StatsHub und nur für die besten 30 bis 40 der Liga.</p>`;
 }
 
 async function vStats() {
@@ -973,7 +995,7 @@ async function vVergleich() {
 async function vPrognose() {
   const tabs = [["spieltag", "Nächster Spieltag"], ["saison", "Saison-Simulation"], ["elo", "Elo-Stärke"]];
   const seg = `<div class="seg">${tabs.map(([k, l]) => `<button class="${S.progTab === k ? "on" : ""}" data-ptab="${k}">${l}</button>`).join("")}</div>`;
-  const [{ byName }, fc, elo] = await Promise.all([base(), L("forecast.json"), load("elo.json")]);
+  const [{ byName, teams }, fc, elo, fc2] = await Promise.all([base(), L("forecast.json"), load("elo.json"), L("fcharts.json")]);
   const T = (n) => byName[n] || { name: n, short: n };
   if (S.progTab === "elo") {
     const rows = elo?.[S.lg] || [];
@@ -987,14 +1009,23 @@ async function vPrognose() {
     const pl = fc.season.some((r) => r.playoff);
     return seg + `<p class="note">${int(fc.sims)} simulierte Saisonverläufe der restlichen ${fc.remaining} Spiele auf Basis der Elo-Stärke. Pkt = erwartete Punkte am Saisonende.</p>
       <div class="tblwrap"><table class="tbl"><thead><tr><th class="l">Team</th><th>Pkt</th><th>Meister</th><th>CL</th><th>Europa</th>${pl ? "<th>Rel.</th>" : ""}<th>Abstieg</th></tr></thead><tbody>
-      ${fc.season.map((r) => `<tr class="tap" data-go="#/${S.lg}/team/${T(r.team).id || ""}">${teamCell(T(r.team))}<td><b>${Math.round(r.expPts)}</b></td>${cell(r.title)}${cell(r.cl)}${cell(r.europe)}${pl ? cell(r.playoff) : ""}${cell(r.rel)}</tr>`).join("")}</tbody></table></div>`;
+      ${fc.season.map((r) => `<tr class="tap" data-go="#/${S.lg}/team/${T(r.team).id || ""}">${teamCell(T(r.team))}<td><b>${Math.round(r.expPts)}</b></td>${cell(r.title)}${cell(r.cl)}${cell(r.europe)}${pl ? cell(r.playoff) : ""}${cell(r.rel)}</tr>`).join("")}</tbody></table></div>` + secondOpinion(fc2, teams);
   }
   if (!fc?.next?.length) return seg + `<div class="empty">Keine anstehenden Spiele.</div>`;
   return seg + `<div class="h">${fc.nextMd}. Spieltag</div>` + fc.next.map((m) => {
     const h = T(m.home), a = T(m.away), c = teamColors(h, a);
     return `<div class="card"><div class="row small" style="margin-bottom:8px"><div class="row grow" style="gap:6px">${crest(h, "sm")}<b class="ell">${esc(h.short)}</b></div><span class="tiny muted">${dt(m.kickoff, { weekday: "short", hour: "2-digit", minute: "2-digit" })}</span><div class="row grow" style="justify-content:flex-end;gap:6px"><b class="ell">${esc(a.short)}</b>${crest(a, "sm")}</div></div>
-      <div class="probbar"><div style="width:${m.p[0]}%;background:${c[0]}">${m.p[0] >= 12 ? m.p[0] + "%" : ""}</div><div style="width:${m.p[1]}%;background:#56636f;color:#fff">${m.p[1] >= 12 ? m.p[1] + "%" : ""}</div><div style="width:${m.p[2]}%;background:${c[1]}">${m.p[2] >= 12 ? m.p[2] + "%" : ""}</div></div></div>`;
-  }).join("") + `<p class="note">Sieg / Remis / Niederlage aus der Elo-Stärke beider Teams plus Heimvorteil.</p>`;
+      <div class="probbar"><div style="width:${m.p[0]}%;background:${c[0]}">${m.p[0] >= 12 ? m.p[0] + "%" : ""}</div><div style="width:${m.p[1]}%;background:#56636f;color:#fff">${m.p[1] >= 12 ? m.p[1] + "%" : ""}</div><div style="width:${m.p[2]}%;background:${c[1]}">${m.p[2] >= 12 ? m.p[2] + "%" : ""}</div></div>${(() => { const o = fc2?.next?.find((x) => x.hid === h.id && x.aid === a.id); return o ? `<div class="tiny muted" style="margin-top:6px">Zweitmeinung football-charts: ${o.p[0]} % · ${o.p[1]} % · ${o.p[2]} %</div>` : ""; })()}</div>`;
+  }).join("") + `<p class="note">Sieg / Remis / Niederlage aus der Elo-Stärke beider Teams plus Heimvorteil. Die Zweitmeinung stammt aus dem Modell von football-charts.com (Data by football-charts.com).</p>`;
+}
+function secondOpinion(fc2, teams) {
+  const rows = Object.entries(fc2?.season || {}).map(([tid, r]) => ({ t: teams[tid], ...r })).filter((r) => r.t);
+  if (!rows.length) return "";
+  const pc = (v) => (v == null ? "–" : v >= 99.95 ? "✓" : v < 0.05 ? "–" : v >= 10 ? Math.round(v) + " %" : f1(v) + " %");
+  const list = (arr, k) => arr.map((r) => `<div class="kv"><span class="row grow" style="gap:6px">${crest(r.t, "sm")}<span class="ell">${esc(r.t.short)}</span></span><b class="num">${pc(r[k])}</b></div>`).join("");
+  const title = rows.filter((r) => r.title >= 0.05).sort((a, b) => b.title - a.title).slice(0, 4), rel = rows.filter((r) => r.rel >= 0.05).sort((a, b) => b.rel - a.rel).slice(0, 4);
+  return `<div class="h">Zweitmeinung football-charts</div><div class="card tight list"><div class="kv small muted">Meisterschaft</div>${list(title, "title")}<div class="kv small muted">Abstieg</div>${list(rel, "rel")}</div>
+    <p class="note">Eigenes Modell von football-charts.com (Dixon-Coles, 10.000 Simulationen). Data by football-charts.com${fc2.at ? `, Stand ${dt(fc2.at, { day: "2-digit", month: "2-digit" })}` : ""}</p>`;
 }
 function spark(h) {
   if (!h || h.length < 2) return "";
@@ -1010,7 +1041,7 @@ async function vMehr() {
     <div class="kpis">${[["Tore/Spiel", f.perGame], ["Heimsiege", f.homeWin + "%"], ["Remis", f.draw + "%"], ["Auswärtssiege", f.awayWin + "%"], ["Elfmetertore", f.pens], ["Eigentore", f.ownGoals]].map(([l, v]) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join("")}</div>
     ${f.goalsBy.some((x) => x) ? `<div class="card"><div class="small muted">Wann fallen die Tore?</div>${buckets(f.goalsBy, null, der.buckets)}</div>` : ""}
     <div class="card tight list">${[["Häufigste Ergebnisse", f.commonScores.map(([s, n]) => `${s} (${n}×)`).join(", ")], ["Torreichstes Spiel", `${esc(f.highest.home)} ${f.highest.score} ${esc(f.highest.away)}`], ["Torlose Spiele", f.zeroZero], ["Tore ab der 80. Minute", f.lateGoals]].map(([k, v]) => `<div class="kv"><span class="k">${k}</span><span class="v small" style="max-width:55%">${v}</span></div>`).join("")}</div>` : "";
-  const names = { espn: "Volllauf (alle Daten)", espn_live: "Live-Update", elo: "Elo-Berechnung", derive: "Eigene Statistiken", news: "Schlagzeilen", blcom: "DFL-Laufdaten", clubinfo: "Vereinsinfos" };
+  const names = { espn: "Volllauf (alle Daten)", espn_live: "Live-Update", elo: "Elo-Berechnung", derive: "Eigene Statistiken", news: "Schlagzeilen", blcom: "DFL-Laufdaten", clubinfo: "Vereinsinfos", fcharts: "football-charts-Prognosen" };
   const src = Object.entries(status?.sources || {}).map(([k, v]) => `<div class="kv"><span>${v.ok ? "🟢" : "🔴"}</span><span class="k">${esc(names[k] || k)}</span>
     <span class="v small muted">${v.ok ? dt(v.updated, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : esc(v.error || "Fehler")}</span></div>`).join("");
   const lex = `<div class="h" id="lexikon">Lexikon</div>
@@ -1021,9 +1052,9 @@ async function vMehr() {
     <span class="muted">Profi-Modelle (Opta, StatsBomb) kennen zusätzlich Torwartposition, Verteidiger im Weg und Art der Vorlage. Unser Modell ist deshalb etwas ungenauer, liegt im Mittel aber nah dran.</span></div>
     <div class="card tight list">${GLOSS.filter(([, t, x]) => x.length > 25).map(([, t, x]) => `<details class="lex"><summary>${esc(t)}</summary><p>${esc(x)}</p></details>`).join("")}</div>`;
   return facts + lex + `<div class="h">Datenstand</div><div class="card tight list">${src || `<div class="kv muted">Noch keine Daten</div>`}</div>
-    <div class="h">Woher die Daten kommen</div><div class="card small" style="line-height:1.6">Spiele, Aufstellungen, Spielstatistiken, Kader und Schüsse: ESPN.<br>Bundesliga-Laufdaten, offizielles xG und Formationen: bundesliga.com.<br>Schlagzeilen: RSS-Feeds von kicker, Sportschau, 11FREUNDE, BBC und ESPN.<br>xG, xA, xPts: eigenes Modell, trainiert auf 6.400 Schüssen aus StatsBomb Open Data.<br>Marktwerte und Fotos: Transfermarkt-Datensatz von dcaribou (Stand Juni 2026).<br>Elo, Prognosen, Serien: eigene Berechnung.</div>
+    <div class="h">Woher die Daten kommen</div><div class="card small" style="line-height:1.6">Spiele, Aufstellungen, Spielstatistiken, Kader und Schüsse: ESPN.<br>Bundesliga-Laufdaten, offizielles xG und Formationen: bundesliga.com.<br>Schlagzeilen: RSS-Feeds von kicker, Sportschau, 11FREUNDE, BBC und ESPN.<br>xG, xA, xPts: eigenes Modell, trainiert auf 6.400 Schüssen aus StatsBomb Open Data.<br>Marktwerte und Fotos: Transfermarkt-Datensatz von dcaribou (Stand Juni 2026).<br>Zweikämpfe, Kopfballduelle und Tacklings: StatsHub, täglich über Claude abgerufen.<br>Zweitmeinung bei den Prognosen: football-charts.com.<br>Elo, Prognosen, Serien: eigene Berechnung.</div>
     <div class="h">Daten holen (FotMob, Sofascore)</div><a class="card tap" style="display:block" href="upload.html"><b style="color:var(--accent)">GitHub-Schlüssel für den Knopf eintragen →</b><div class="small muted" style="margin-top:4px">Einmalig, damit der Knopf die Daten selbst speichern kann.</div></a><a class="card tap" style="display:block" href="import.html"><b style="color:var(--accent)">Daten holen →</b><div class="small muted" style="margin-top:4px">Lesezeichen, mit dem du Statistikseiten selbst an Statz übergibst.</div></a>
-    <div class="h">Version</div><div class="card small">App-Stand 16.12. 16:36 UTC</div>
+    <div class="h">Version</div><div class="card small">App-Stand 16.12. 17:30 UTC</div>
     <div class="h">Als App installieren</div><div class="card small" style="line-height:1.6">iPhone: in Safari auf Teilen tippen, dann „Zum Home-Bildschirm“.<br>Android: in Chrome im Menü „App installieren“.</div>`;
 }
 
