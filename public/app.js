@@ -20,7 +20,7 @@ const icon = (p) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" 
 const S = {
   lg: localStorage.getItem("lg") || "bl1",
   md: {}, tblMode: "gesamt", formN: 5, statCat: "g", statCatT: "xg", statP90: false, statMin: 300, statPos: "", statTeam: "", statKind: "spieler",
-  teamTab: "uebersicht", teamStatGroup: "angriff", playerP90: false, matchTab: "info", picks: [], search: "", progTab: "spieltag",
+  teamTab: "uebersicht", teamStatGroup: "angriff", playerP90: false, cmpWorld: false, matchTab: "info", picks: [], search: "", progTab: "spieltag",
 };
 const cache = {};
 const $ = (s, el = document) => el.querySelector(s);
@@ -613,7 +613,12 @@ async function vSpieler(id) {
   const p = penrich({ ...(bio || {}), ...(raw || { min: 0, apps: 0 }), name: bio?.name || raw?.name, pos: bio?.pos || raw?.pos, img: bio?.img || raw?.img, dimg: bio?.dimg || raw?.dimg, mv: bio?.mv ?? raw?.mv });
   const teamId = raw?.tid || tid, t = teams[teamId] || {};
   setTitle(esc(p.name));
-  const pool = (players || []).map(penrich).filter((x) => x.min >= 450 && x.pg === p.pg);
+  let poolSrc = players || [];
+  if (S.cmpWorld) {
+    const all = await Promise.all(LEAGUES.map((l) => load(`${l.id}/players.json`)));
+    poolSrc = all.flatMap((arr) => arr || []);
+  }
+  const pool = poolSrc.map(penrich).filter((x) => x.min >= 450 && x.pg === p.pg);
   const isGK = p.pg === "G";
   const hero = `<div class="hero" style="--c1:${t.color || "#1d2a36"}66;--c2:${t.alt || "#1d2a36"}22"><div class="row" style="gap:14px">${photo(p, "xl")}<div class="grow">
       <div style="font-size:20px;font-weight:800;line-height:1.2">${esc(p.name)}</div>
@@ -621,15 +626,19 @@ async function vSpieler(id) {
       <div class="small muted" style="margin-top:4px">${esc(POSNAME_DE[bio?.posName] || bio?.posName || POS_DE[p.pg] || "")}${p.no ? ` · #${esc(p.no)}` : ""}</div></div></div>
     <div class="kpis four" style="margin:14px 0 0">${[["Alter", p.age ?? "–"], ["Größe", p.height ? p.height + " cm" : "–"], ["Fuß", { right: "rechts", left: "links", both: "beidf." }[p.foot] || "–"], ["Marktwert", p.mv ? mvFmt(p.mv).replace(" €", "") : "–"]]
       .map(([l, v]) => `<div class="kpi" style="background:#0b0f1488"><b style="font-size:15px">${v}</b><span>${l}</span></div>`).join("")}</div>
+    ${p.dist != null ? `<div class="kpis four" style="margin:8px 0 0">${[["km / Spiel", p.dflGames ? f1(p.dist / p.dflGames) : "–"], ["Top-Speed", p.speed != null ? f1(p.speed) : "–"], ["Sprints", p.sprints ?? "–"], ["Zweikämpfe", p.duelPct != null ? Math.round(p.duelPct) + "%" : p.duelsWon ?? "–"]]
+      .map(([l, v]) => `<div class="kpi" style="background:#0b0f1488"><b style="font-size:15px">${v}</b><span>${l}</span></div>`).join("")}</div>` : ""}
     <div class="small muted" style="margin-top:10px">${bio?.flag ? `<img class="flag" src="${esc(bio.flag)}" alt=""> ` : ""}${esc(p.nat || "")}${p.contract ? ` · Vertrag bis ${dt(p.contract, { month: "2-digit", year: "numeric" })}` : ""}${p.injury ? ` · <span class="neg">${esc(p.injury)}</span>` : ""}</div></div>`;
   const tog = `<div class="row" style="justify-content:space-between;margin:4px 0 0"><span class="small muted">Saison: ${p.apps || 0} Spiele · ${int(p.min)} Minuten</span>
-    <div class="toggle">${[[false, "Gesamt"], [true, "Pro 90"]].map(([v, l]) => `<button class="${S.playerP90 === v ? "on" : ""}" data-pp90="${v}">${l}</button>`).join("")}</div></div>`;
-  const hasDfl = p.dist != null;
+    <div class="toggle">${[[false, "Gesamt"], [true, "Pro 90"]].map(([v, l]) => `<button class="${S.playerP90 === v ? "on" : ""}" data-pp90="${v}">${l}</button>`).join("")}</div></div>
+    <div class="seg" style="margin-top:12px">${[[false, `Vergleich: ${esc(league().name)}`], [true, "Vergleich: Top-5-Ligen"]].map(([v, l]) => `<button class="${S.cmpWorld === v ? "on" : ""}" data-cmpw="${v}">${l}</button>`).join("")}</div>`;
+  const hasDfl = p.dist != null && !S.cmpWorld;
   const groups = isGK ? ["torwart", ...(hasDfl ? ["physis"] : []), "einsatz", "disziplin", "kreativ"] : ["angriff", "kreativ", ...(hasDfl ? ["physis"] : []), "disziplin", "einsatz"];
   const LOWER = ["gc", "fc", "yc", "rc", "off", "minPerG"];
   const pctOf = (k) => {
     const v = pval(p, k, !NO_P90.has(k));
     if (v == null || p.min < 270 || ["apps", "starts", "min", "xgotFaced", "sotFaced"].includes(k)) return null;
+    if (S.cmpWorld && DFL_KEYS.includes(k)) return null;
     const arr = pool.map((x) => pval(x, k, !NO_P90.has(k))).filter((x) => x != null);
     if (arr.length <= 5) return null;
     const lower = LOWER.includes(k);
@@ -649,7 +658,7 @@ async function vSpieler(id) {
     const pizza = g !== "einsatz" && withPc.length >= 3 ? `<div class="pizza">${pizzaSvg(withPc.map((x) => ({ l: SHORT_L[x.k] || x.l, pc: x.pc })))}</div>` : "";
     return `<div class="h">${title}</div><div class="card tight">${pizza}<div class="list">${items.map((x) => `<div class="kv"><span class="k">${x.l}</span><span class="v">${x.disp}</span><span class="pct">${x.pc != null ? `<span class="pchip" style="background:${pcColor(x.pc)}">${x.pc}</span>` : ""}</span></div>`).join("")}</div></div>`;
   }).join("");
-  const pcNote = `<div class="card small" style="line-height:1.5"><b>So liest du die Kreise:</b> Jedes Stück ist ein Wert. Je weiter es nach außen geht und je grüner es ist, desto besser ist der Spieler darin im Vergleich zu allen Spielern der Liga ${POS_DE[p.pg] ? `auf derselben Position (${POS_DE[p.pg]})` : ""} mit mindestens 450 Minuten. Die Zahl heißt: besser als so viel Prozent dieser Spieler (pro 90 Minuten gerechnet). 50 ist Durchschnitt, 90 heißt Top 10 %.</div>`;
+  const pcNote = `<div class="card small" style="line-height:1.5"><b>So liest du die Kreise:</b> Jedes Stück ist ein Wert. Je weiter es nach außen geht und je grüner es ist, desto besser ist der Spieler darin im Vergleich zu allen Spielern ${S.cmpWorld ? "der Top-5-Ligen" : "der Liga"} ${POS_DE[p.pg] ? `auf derselben Position (${POS_DE[p.pg]})` : ""} mit mindestens 450 Minuten. Die Zahl heißt: besser als so viel Prozent dieser Spieler (pro 90 Minuten gerechnet). 50 ist Durchschnitt, 90 heißt Top 10 %.</div>`;
   const lg = logs?.[id];
   let shotHtml = "", logHtml = "";
   if (lg?.shots?.length) shotHtml = `<div class="h">Schusskarte (${lg.shots.length} Schüsse)</div><div class="card">${pitchSvg(lg.shots, [], {})}
@@ -892,7 +901,7 @@ addEventListener("scroll", hideTip, { passive: true });
 
 /* ================================================================ Events */
 document.addEventListener("click", (e) => {
-  const t = e.target.closest("[data-go],[data-lg],[data-md],[data-tbl],[data-formn],[data-ttab],[data-tgrp],[data-mtab],[data-pp90],[data-sp90],[data-skind],[data-ptab],[data-pick],[data-pickplayer],[data-clearpicks],[data-back]");
+  const t = e.target.closest("[data-go],[data-lg],[data-md],[data-tbl],[data-formn],[data-ttab],[data-tgrp],[data-mtab],[data-pp90],[data-cmpw],[data-sp90],[data-skind],[data-ptab],[data-pick],[data-pickplayer],[data-clearpicks],[data-back]");
   if (!t) return;
   const d = t.dataset;
   if (d.pick) { e.preventDefault(); e.stopPropagation(); const i = S.picks.indexOf(d.pick); if (i >= 0) S.picks.splice(i, 1); else S.picks = [...S.picks.slice(-1), d.pick]; return render(); }
@@ -907,6 +916,7 @@ document.addEventListener("click", (e) => {
   else if (d.tgrp) S.teamStatGroup = d.tgrp;
   else if (d.mtab) S.matchTab = d.mtab;
   else if (d.pp90) S.playerP90 = d.pp90 === "true";
+  else if (d.cmpw) S.cmpWorld = d.cmpw === "true";
   else if (d.sp90) S.statP90 = d.sp90 === "true";
   else if (d.skind) S.statKind = d.skind;
   else if (d.ptab) S.progTab = d.ptab;
