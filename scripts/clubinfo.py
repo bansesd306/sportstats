@@ -1,0 +1,168 @@
+"""Vereins- und Stadioninfos aus Wikipedia/Wikidata (frei lizenziert).
+
+Schreibt public/data/<liga>/clubs.json:
+  { teamId: { club: {title, url, extract, img, founded},
+              stadium: {name, title, url, extract, img, capacity, opened, lat, lon, city},
+              attendance: {avg, max, games} } }
+
+Stadionname und Zuschauer kommen aus den ESPN-Spieldetails (m/*.json), die Texte und Bilder
+aus der deutschen Wikipedia (Fallback: englische). Läuft nur, wenn die Datei älter als 7 Tage ist,
+weil sich diese Infos kaum ändern.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import time
+from collections import Counter, defaultdict
+from datetime import datetime, timezone
+from pathlib import Path
+from urllib.parse import quote
+
+import requests
+
+UA = {"User-Agent": "StatzApp/1.0 (private football stats app; https://github.com/bansesd306/sportstats)"}
+_s = requests.Session()
+_s.headers.update(UA)
+MAX_AGE_DAYS = 7
+
+
+def jget(url: str, params: dict | None = None):
+    for i in range(3):
+        try:
+            r = _s.get(url, params=params, timeout=30)
+            if r.status_code == 404:
+                return None
+            r.raise_for_status()
+            return r.json()
+        except requests.RequestException:
+            if i == 2:
+                raise
+            time.sleep(2 + 3 * i)
+
+
+def wiki_search(lang: str, query: str) -> str | None:
+    d = jget(f"https://{lang}.wikipedia.org/w/api.php",
+             {"action": "query", "list": "search", "srsearch": query, "srlimit": 1, "format": "json"})
+    hits = (d or {}).get("query", {}).get("search", [])
+    return hits[0]["title"] if hits else None
+
+
+def wiki_summary(lang: str, title: str) -> dict | None:
+    d = jget(f"https://{lang}.wikipedia.org/api/rest_v1/page/summary/{quote(title.replace(' ', '_'), safe='')}")
+    if not d or d.get("type") == "disambiguation":
+        return None
+    img = (d.get("originalimage") or d.get("thumbnail") or {}).get("source")
+    thumb = (d.get("thumbnail") or {}).get("source")
+    # Vorschaubild in sinnvoller Breite (800 px) statt Originalgröße
+    if thumb and "/thumb/" in thumb:
+        thumb = re.sub(r"/(\d+)px-", "/800px-", thumb)
+    return {"title": d.get("title"), "url": (d.get("content_urls") or {}).get("mobile", {}).get("page"),
+            "extract": d.get("extract"), "img": thumb or img, "qid": d.get("wikibase_item"),
+            "lat": (d.get("coordinates") or {}).get("lat"), "lon": (d.get("coordinates") or {}).get("lon")}
+
+
+def wikidata_facts(qid: str | None) -> dict:
+    if not qid:
+        return {}
+    d = jget("https://www.wikidata.org/w/api.php",
+             {"action": "wbgetentities", "ids": qid, "props": "claims", "format": "json"})
+    claims = ((d or {}).get("entities", {}).get(qid) or {}).get("claims", {})
+
+    def first(p):
+        for c in claims.get(p, []):
+            v = c.get("mainsnak", {}).get("datavalue", {}).get("value")
+            if v is not None:
+                return v
+        return None
+
+    out = {}
+    cap = first("P1083")
+    if isinstance(cap, dict) and cap.get("amount"):
+        out["capacity"] = int(float(cap["amount"]))
+    for prop, key in (("P1619", "opened"), ("P571", "founded")):
+        t = first(prop)
+        if isinstance(t, dict) and t.get("time"):
+            out[key] = t["time"][1:5]
+    return out
+
+
+def lookup(query: str, must: tuple[str, ...] = ()) -> dict | None:
+    for lang in ("de", "en"):
+        try:
+            title = wiki_search(lang, query)
+            if not title:
+                continue
+            if must and not any(m.lower() in title.lower() for m in must):
+                # Suchtreffer passt nicht offensichtlich: trotzdem nehmen, wenn der Text Fußball erwähnt
+                s = wiki_summary(lang, title)
+                if s and s.get("extract") and ("Fußball" in s["extract"] or "football" in s["extract"].lower()
+                                                or "Stadion" in s["extract"] or "stadium" in s["extract"].lower()):
+                    return s
+                continue
+            s = wiki_summary(lang, title)
+            if s:
+                return s
+        except Exception as e:  # noqa: BLE001
+            print(f"[hinweis] Wikipedia {lang} '{query}': {e}")
+    return None
+
+
+def run_league(slug: str, data: Path, write) -> dict:
+    out_path = data / slug / "clubs.json"
+    old = json.loads(out_path.read_text()) if out_path.exists() else {}
+    if old and all(v.get("stadium") and v.get("checked") for v in old.values()):
+        oldest = min(datetime.fromisoformat(v["checked"]) for v in old.values())
+        if (datetime.now(timezone.utc) - oldest).days < MAX_AGE_DAYS:
+            return {"übersprungen": "aktuell"}
+    teams = json.loads((data / slug / "teams.json").read_text())
+    venues: dict[str, Counter] = defaultdict(Counter)
+    cities: dict[str, str] = {}
+    att: dict[str, list[int]] = defaultdict(list)
+    for f in (data / slug / "m").glob("*.json"):
+        try:
+            m = json.loads(f.read_text())
+        except Exception:  # noqa: BLE001
+            continue
+        if m.get("venue"):
+            venues[m["hid"]][m["venue"]] += 1
+            cities[m["venue"]] = m.get("city")
+        if m.get("attendance"):
+            att[m["hid"]].append(int(m["attendance"]))
+    result = {}
+    for tid, t in teams.items():
+        prev = old.get(tid, {})
+        venue = venues[tid].most_common(1)[0][0] if venues[tid] else None
+        entry = {"checked": datetime.now(timezone.utc).isoformat(timespec="seconds"), "attendance": {"avg": round(sum(att[tid]) / len(att[tid])), "max": max(att[tid]), "games": len(att[tid])} if att[tid] else None}
+        club = prev.get("club")
+        if not club:
+            club = lookup(f"{t['name']} Fußballverein", must=(t["short"], t["name"].split()[-1]))
+            if club:
+                club.update({k: v for k, v in wikidata_facts(club.get("qid")).items() if k == "founded"})
+        entry["club"] = club
+        stadium = prev.get("stadium") if prev.get("stadium", {}).get("name") == venue else None
+        if not stadium and venue:
+            s = lookup(f"{venue} Stadion", must=tuple(w for w in venue.split() if len(w) > 3)) or {}
+            s.update({k: v for k, v in wikidata_facts(s.get("qid")).items() if k in ("capacity", "opened")})
+            stadium = {**s, "name": venue, "city": cities.get(venue)}
+        entry["stadium"] = stadium
+        result[tid] = entry
+        time.sleep(0.3)
+    write(f"{slug}/clubs.json", result)
+    return {"teams": len(result), "stadien": sum(1 for v in result.values() if (v.get("stadium") or {}).get("img"))}
+
+
+def run_all(data: Path, write, leagues) -> dict:
+    info, errors = {}, []
+    for slug in leagues:
+        try:
+            info[slug] = run_league(slug, data, write)
+        except Exception as e:  # noqa: BLE001
+            errors.append(f"{slug}: {e}")
+    if errors and not info:
+        raise RuntimeError("; ".join(errors))
+    if errors:
+        info["fehler"] = errors
+    info["stand"] = datetime.now(timezone.utc).date().isoformat()
+    return info

@@ -22,6 +22,7 @@ import requests
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from derive import derive_all  # noqa: E402
 import espn  # noqa: E402
+import clubinfo  # noqa: E402
 
 DATA = Path(__file__).resolve().parent.parent / "public" / "data"
 UA = {"User-Agent": "Mozilla/5.0 (private sportstats app)"}
@@ -356,11 +357,12 @@ SOURCES = {
     "espn_live": lambda s: fetch_espn(s, full=False),
     "elo": lambda s: compute_elo(s),
     "derive": lambda s: derive_all(DATA, write),
+    "clubinfo": lambda s: clubinfo.run_all(DATA, write, LEAGUES),
     # Understat und ClubElo sperren Server von GitHub Actions aus, deshalb nicht im Standardlauf.
     "understat": lambda s: fetch_understat(s),
     "clubelo": lambda s: fetch_clubelo(),
 }
-DEFAULT = ["espn", "elo", "derive"]
+DEFAULT = ["espn", "elo", "derive", "clubinfo"]
 
 
 def main(selected: list[str]) -> int:

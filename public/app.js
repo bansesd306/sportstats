@@ -392,7 +392,7 @@ async function vTeam(id) {
   const t = teams[id];
   if (!t) return `<div class="empty">Team nicht gefunden.</div>`;
   setTitle(esc(t.name));
-  const [tsAll, squads, players, elo, fc, der] = await Promise.all([L("teamstats.json"), L("squads.json"), L("players.json"), load("elo.json"), L("forecast.json"), L("derived.json")]);
+  const [tsAll, squads, players, elo, fc, der, clubs] = await Promise.all([L("teamstats.json"), L("squads.json"), L("players.json"), load("elo.json"), L("forecast.json"), L("derived.json"), L("clubs.json")]);
   const table = computeTable(matches, teams);
   const row = table.find((r) => r.id === id) || {};
   const e = elo?.[S.lg]?.find((x) => x.team === t.name);
@@ -404,7 +404,7 @@ async function vTeam(id) {
   const totalMv = sq.reduce((s, p) => s + (p.mv || 0), 0);
   const hero = `<div class="hero" style="--c1:${t.color}66;--c2:${t.alt}22"><div class="row" style="gap:14px">${crest(t, "lg2")}<div class="grow"><div style="font-size:21px;font-weight:800;line-height:1.15">${esc(t.name)}</div>
     <div class="muted small" style="margin-top:3px">${row.pos ? `${row.pos}. Platz · ${row.pts} Punkte` : ""}${e ? ` · Elo ${e.elo}` : ""}</div><div style="margin-top:6px">${formHtml(row.res)}</div></div></div></div>`;
-  const tabs = [["uebersicht", "Übersicht"], ["stats", "Statistiken"], ["kader", `Kader${sq.length ? " (" + sq.length + ")" : ""}`], ["spiele", "Spiele"], ["verlauf", "Serien & Verlauf"]];
+  const tabs = [["uebersicht", "Übersicht"], ["stats", "Statistiken"], ["kader", `Kader${sq.length ? " (" + sq.length + ")" : ""}`], ["spiele", "Spiele"], ["verlauf", "Serien & Verlauf"], ["verein", "Verein & Stadion"]];
   const seg = `<div class="seg">${tabs.map(([k, l]) => `<button class="${S.teamTab === k ? "on" : ""}" data-ttab="${k}">${l}</button>`).join("")}</div>`;
   const mine = matches.filter((m) => m.hid === id || m.aid === id).sort((a, b) => a.kickoff.localeCompare(b.kickoff));
   let body = "";
@@ -456,6 +456,8 @@ async function vTeam(id) {
     }).join("")}</div>`;
   } else if (S.teamTab === "verlauf") {
     body = d ? teamVerlauf(d, der) : `<div class="empty">Noch keine Daten.</div>`;
+  } else if (S.teamTab === "verein") {
+    body = vereinHtml(t, clubs?.[id], sq, totalMv);
   } else {
     const next = mine.find((m) => m.state !== "post");
     const last = mine.filter((m) => m.finished).slice(-3).reverse();
@@ -469,6 +471,27 @@ async function vTeam(id) {
         <div class="posdist">${sim.posDist.map((v, i) => `<div><i style="height:${Math.min(100, v * 1.5)}%"></i><span>${i + 1}</span></div>`).join("")}</div><div class="note">Wahrscheinlichkeit für jede Endplatzierung aus 10.000 simulierten Saisons</div></div>` : ""}`;
   }
   return hero + seg + body;
+}
+
+function vereinHtml(t, c, sq, totalMv) {
+  if (!c) return `<div class="empty">Vereins- und Stadioninfos werden beim nächsten Datenlauf geladen.</div>`;
+  const st = c.stadium || {}, cl = c.club || {}, at = c.attendance;
+  const ages = sq.map((p) => p.age).filter(Boolean), avgAge = ages.length ? ages.reduce((a, b) => a + b, 0) / ages.length : null;
+  const foreign = sq.filter((p) => p.nat && !["Germany", "Deutschland"].includes(p.nat)).length;
+  const maps = st.lat ? `https://www.openstreetmap.org/?mlat=${st.lat}&mlon=${st.lon}#map=16/${st.lat}/${st.lon}` : `https://www.openstreetmap.org/search?query=${encodeURIComponent((st.name || "") + " " + (st.city || ""))}`;
+  const fill = at && st.capacity ? Math.min(100, Math.round((at.avg / st.capacity) * 100)) : null;
+  return `<div class="card tight stadium">${st.img ? `<img src="${esc(st.img)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : ""}
+      <div style="padding:14px"><div style="font-size:18px;font-weight:800">${esc(st.name || "Stadion")}</div><div class="small muted">${esc(st.city || "")}</div></div></div>
+    <div class="kpis four">${[["Plätze", st.capacity ? int(st.capacity) : "–"], ["Eröffnet", st.opened || "–"], ["Zuschauer Ø", at ? int(at.avg) : "–"], ["Auslastung", fill != null ? fill + "%" : "–"]].map(([l, v]) => `<div class="kpi"><b style="font-size:15px">${v}</b><span>${l}</span></div>`).join("")}</div>
+    ${at ? `<p class="note" style="margin-top:-4px">Zuschauerzahlen aus ${at.games} Heimspielen dieser Saison, Rekord: ${int(at.max)}.</p>` : ""}
+    ${st.extract ? `<div class="card small" style="line-height:1.55">${esc(st.extract)}</div>` : ""}
+    <div class="row" style="gap:8px;margin:0 0 14px"><a class="btn" href="${maps}" target="_blank" rel="noopener">Karte & Anfahrt</a>${st.url ? `<a class="btn" href="${esc(st.url)}" target="_blank" rel="noopener">Stadion auf Wikipedia</a>` : ""}</div>
+    <div class="h">Verein</div>
+    <div class="card"><div class="row" style="gap:12px;margin-bottom:10px">${crest(t, "lg2")}<div><div style="font-weight:800">${esc(t.name)}</div><div class="small muted">${cl.founded ? `gegründet ${cl.founded}` : ""}</div></div></div>
+      <div class="kpis" style="margin:0 0 10px">${[["Kaderwert", totalMv ? mvFmt(totalMv).replace(" €", "") : "–"], ["Ø Alter", avgAge ? f1(avgAge) : "–"], ["Legionäre", sq.length ? foreign : "–"]].map(([l, v]) => `<div class="kpi" style="background:var(--card2)"><b style="font-size:15px">${v}</b><span>${l}</span></div>`).join("")}</div>
+      ${cl.extract ? `<div class="small" style="line-height:1.55;color:#c3cdd6">${esc(cl.extract)}</div>` : ""}
+      ${cl.url ? `<a class="btn" style="margin-top:12px" href="${esc(cl.url)}" target="_blank" rel="noopener">Mehr auf Wikipedia</a>` : ""}</div>
+    <p class="note">Texte und Bilder: Wikipedia / Wikimedia Commons (CC BY-SA). Marktwerte Stand Juni 2026.</p>`;
 }
 
 function buckets(forBy, againstBy, labels) {
@@ -524,6 +547,31 @@ function penrich(p) {
 }
 const pval = (p, k, p90) => (p90 && !NO_P90.has(k) ? (p[k] || 0) * p.p90 : p[k]);
 
+
+const SHORT_L = { g: "Tore", xg: "xG", npxg: "npxG", gmxg: "Tore−xG", sh: "Schüsse", sot: "aufs Tor", sotPct: "Genauigkeit", conv: "Verwertung", boxSh: "im Strafraum", headSh: "Kopfball-schüsse", headG: "Kopfball-tore", penG: "Elfmeter", xgPerShot: "xG/Schuss", a: "Vorlagen", xa: "xA", kp: "Schuss-vorlagen", ga: "Tore+Vorl.", xgxa: "xG+xA", fs: "gefoult", fc: "wenig Fouls", yc: "wenig Gelb", rc: "wenig Rot", off: "wenig Abseits", sv: "Paraden", savePct: "Paraden-quote", gc: "wenig Gegentore", xgotFaced: "xGOT gegen", gPrevented: "verhindert", cs: "zu null", sotFaced: "Schüsse gegen" };
+const pcColor = (pc) => `hsl(${Math.round(pc * 1.25)},68%,${44 + Math.round(Math.abs(pc - 50) / 50 * 4)}%)`;
+function pizzaSvg(items) {
+  const W = 320, C = W / 2, R0 = 16, R = 112, n = items.length, gap = 0.035;
+  const pt = (r, a) => [C + r * Math.sin(a), C - r * Math.cos(a)];
+  const arc = (r1, r2, a1, a2) => {
+    const [x1, y1] = pt(r2, a1), [x2, y2] = pt(r2, a2), [x3, y3] = pt(r1, a2), [x4, y4] = pt(r1, a1), lg = a2 - a1 > Math.PI ? 1 : 0;
+    return `M${x1.toFixed(1)},${y1.toFixed(1)}A${r2},${r2} 0 ${lg} 1 ${x2.toFixed(1)},${y2.toFixed(1)}L${x3.toFixed(1)},${y3.toFixed(1)}A${r1},${r1} 0 ${lg} 0 ${x4.toFixed(1)},${y4.toFixed(1)}Z`;
+  };
+  let out = "";
+  [25, 50, 75, 100].forEach((q) => { out += `<circle cx="${C}" cy="${C}" r="${R0 + (R - R0) * q / 100}" fill="none" stroke="#ffffff${q === 50 ? "26" : "12"}" ${q === 50 ? 'stroke-dasharray="3 3"' : ""}/>`; });
+  items.forEach((it, i) => {
+    const a1 = (i / n) * 2 * Math.PI + gap, a2 = ((i + 1) / n) * 2 * Math.PI - gap, am = (a1 + a2) / 2;
+    const r = R0 + (R - R0) * Math.max(4, it.pc) / 100;
+    out += `<path d="${arc(R0, R, a1, a2)}" fill="#ffffff08"/><path d="${arc(R0, r, a1, a2)}" fill="${pcColor(it.pc)}" opacity=".92"/>`;
+    const [bx, by] = pt(Math.max(r, R0 + 26) - 0, am);
+    out += `<circle cx="${bx.toFixed(1)}" cy="${by.toFixed(1)}" r="11" fill="#0b0f14" stroke="${pcColor(it.pc)}" stroke-width="1.5"/><text x="${bx.toFixed(1)}" y="${(by + 3.6).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="800" fill="#fff">${it.pc}</text>`;
+    const [lx, ly] = pt(R + 16, am), sx = Math.sin(am), anchor = Math.abs(sx) < 0.25 ? "middle" : sx > 0 ? "start" : "end";
+    const lines = String(it.l).split("-"), dy0 = ly + 3.5 - (lines.length - 1) * 5.5 + (Math.cos(am) < -0.5 ? 5 : Math.cos(am) > 0.5 ? -4 : 0);
+    out += `<text x="${lx.toFixed(1)}" y="${dy0.toFixed(1)}" text-anchor="${anchor}" font-size="10.5" fill="#c3cdd6">${lines.map((t, j) => `<tspan x="${lx.toFixed(1)}" dy="${j ? 11 : 0}">${esc(t)}</tspan>`).join("")}</text>`;
+  });
+  return `<svg viewBox="-46 -4 ${W + 92} ${W + 8}" width="100%" style="max-width:400px;display:block;margin:0 auto">${out}</svg>`;
+}
+
 async function vSpieler(id) {
   const [{ teams, matches }, players, squads, logs] = await Promise.all([base(), L("players.json"), L("squads.json"), L("playerlogs.json")]);
   let bio = null, tid = null;
@@ -545,18 +593,30 @@ async function vSpieler(id) {
   const tog = `<div class="row" style="justify-content:space-between;margin:4px 0 0"><span class="small muted">Saison: ${p.apps || 0} Spiele · ${int(p.min)} Minuten</span>
     <div class="toggle">${[[false, "Gesamt"], [true, "Pro 90"]].map(([v, l]) => `<button class="${S.playerP90 === v ? "on" : ""}" data-pp90="${v}">${l}</button>`).join("")}</div></div>`;
   const groups = isGK ? ["torwart", "einsatz", "disziplin", "kreativ"] : ["angriff", "kreativ", "disziplin", "einsatz"];
+  const LOWER = ["gc", "fc", "yc", "rc", "off", "minPerG"];
+  const pctOf = (k) => {
+    const v = pval(p, k, !NO_P90.has(k));
+    if (v == null || p.min < 270 || ["apps", "starts", "min", "xgotFaced", "sotFaced"].includes(k)) return null;
+    const arr = pool.map((x) => pval(x, k, !NO_P90.has(k))).filter((x) => x != null);
+    if (arr.length <= 5) return null;
+    const lower = LOWER.includes(k);
+    const better = arr.filter((x) => (lower ? x > v : x < v)).length, same = arr.filter((x) => x === v).length;
+    return Math.max(0, Math.min(100, Math.round(((better + same / 2) / arr.length) * 100)));
+  };
   const sections = groups.map((g) => {
     const [title, rows] = P_STATS[g];
-    return `<div class="h">${title}</div><div class="card tight list">${rows.map(([k, l, fmt]) => {
+    const items = rows.map(([k, l, fmt]) => {
       const v = pval(p, k, S.playerP90);
-      if (v == null && !["g", "a", "sh"].includes(k)) return "";
-      const arr = pool.map((x) => pval(x, k, S.playerP90)).filter((x) => x != null);
-      const lower = ["gc", "fc", "yc", "rc", "off", "minPerG"].includes(k);
-      const pc = arr.length > 5 && v != null && p.min >= 270 ? Math.round((arr.filter((x) => (lower ? x > v : x < v)).length / arr.length) * 100) : null;
+      if (v == null && !["g", "a", "sh"].includes(k)) return null;
       const disp = v == null ? "–" : fmt === "%" ? Math.round(v) + "%" : fmt === 2 || (S.playerP90 && !NO_P90.has(k)) ? f2(v) : int(v);
-      return `<div class="kv"><span class="k">${l}</span><span class="v">${disp}</span><span class="pct">${pc != null ? `<div class="pbar"><i style="width:${Math.max(3, pc)}%;background:${pc >= 80 ? "var(--win)" : pc >= 50 ? "var(--blue)" : pc >= 25 ? "var(--amber)" : "var(--red)"}"></i></div><div class="ptxt">${pc}. Pz.</div>` : ""}</span></div>`;
-    }).join("")}</div>`;
+      return { k, l, disp, pc: pctOf(k) };
+    }).filter(Boolean);
+    const PIZZA_SKIP = new Set(["headG", "penG", "gmxg", "xgotFaced", "sotFaced"]);
+    const withPc = items.filter((x) => x.pc != null && !PIZZA_SKIP.has(x.k));
+    const pizza = g !== "einsatz" && withPc.length >= 3 ? `<div class="pizza">${pizzaSvg(withPc.map((x) => ({ l: SHORT_L[x.k] || x.l, pc: x.pc })))}</div>` : "";
+    return `<div class="h">${title}</div><div class="card tight">${pizza}<div class="list">${items.map((x) => `<div class="kv"><span class="k">${x.l}</span><span class="v">${x.disp}</span><span class="pct">${x.pc != null ? `<span class="pchip" style="background:${pcColor(x.pc)}">${x.pc}</span>` : ""}</span></div>`).join("")}</div></div>`;
   }).join("");
+  const pcNote = `<div class="card small" style="line-height:1.5"><b>So liest du die Kreise:</b> Jedes Stück ist ein Wert. Je weiter es nach außen geht und je grüner es ist, desto besser ist der Spieler darin im Vergleich zu allen Spielern der Liga ${POS_DE[p.pg] ? `auf derselben Position (${POS_DE[p.pg]})` : ""} mit mindestens 450 Minuten. Die Zahl heißt: besser als so viel Prozent dieser Spieler (pro 90 Minuten gerechnet). 50 ist Durchschnitt, 90 heißt Top 10 %.</div>`;
   const lg = logs?.[id];
   let shotHtml = "", logHtml = "";
   if (lg?.shots?.length) shotHtml = `<div class="h">Schusskarte (${lg.shots.length} Schüsse)</div><div class="card">${pitchSvg(lg.shots, [], {})}
@@ -571,7 +631,7 @@ async function vSpieler(id) {
           <td>${min}${st ? "" : "*"}</td><td>${g || ""}</td><td>${a || ""}</td><td>${sh || ""}</td><td>${xg ? f2(xg) : ""}</td><td>${xa ? f2(xa) : ""}</td><td class="l"><span class="form"><i class="${res}" style="width:30px">${gf}:${ga}</i></span>${yc ? ` <span class="yc"></span>` : ""}${rc ? ` <span class="rc"></span>` : ""}</td></tr>`;
       }).join("")}</tbody></table></div><p class="note">* eingewechselt · ST = Spieltag</p>`;
   }
-  return hero + tog + sections + `<p class="note">Pz. = Perzentil gegenüber allen ${POS_DE[p.pg] ? `Spielern der Kategorie „${POS_DE[p.pg]}“` : "Spielern"} in der Liga ab 450 Minuten. 80. Pz. heißt: besser als 80 %. xG und xA kommen aus unserem eigenen Modell.</p>` + shotHtml + logHtml +
+  return hero + tog + pcNote + sections + `<p class="note">xG und xA kommen aus unserem eigenen Modell.</p>` + shotHtml + logHtml +
     `<button class="card tap" style="width:100%;text-align:center;font-weight:700;color:var(--accent)" data-pickplayer="${id}">${S.picks.includes(id) ? "✓ Für Vergleich gewählt" : "Mit anderem Spieler vergleichen"}</button>`;
 }
 
