@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Statz – Daten-Knopf einrichten</title>
+<style>
+  body { margin: 0; background: #0b0f14; color: #eef2f6; font: 16px/1.55 -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 640px; margin: 0 auto; padding: 20px 16px 60px; }
+  h1 { font-size: 24px; margin: 6px 0 4px; } h1 b { color: #36e2a0; }
+  h2 { font-size: 17px; margin: 26px 0 8px; color: #36e2a0; }
+  .card { background: #151c24; border: 1px solid #ffffff12; border-radius: 16px; padding: 14px 16px; margin: 10px 0; }
+  ol { padding-left: 20px; margin: 6px 0; } li { margin: 6px 0; }
+  textarea { width: 100%; box-sizing: border-box; height: 96px; background: #0b0f14; color: #b9c4ce; border: 1px solid #2e3b46; border-radius: 10px; font: 12px/1.4 ui-monospace, monospace; padding: 10px; }
+  button { background: #36e2a0; color: #06231a; border: 0; border-radius: 12px; padding: 12px 18px; font-weight: 800; font-size: 16px; margin-top: 10px; width: 100%; }
+  .muted { color: #8696a5; font-size: 14px; }
+  code { background: #1c252f; padding: 1px 6px; border-radius: 6px; }
+  a { color: #36e2a0; }
+</style>
+</head>
+<body>
+<main>
+  <a href="./">← zurück zu Statz</a>
+  <h1>Daten-<b>Knopf</b> einrichten</h1>
+  <p class="muted">Schritt 1 (Test): Der Knopf speichert die Daten der Seite, die du gerade selbst geöffnet hast, als Datei. Die Datei schickst du mir, dann baue ich die automatische Übernahme.</p>
+
+  <h2>1. Lesezeichen anlegen (einmalig)</h2>
+  <div class="card">
+    <ol>
+      <li>Tippe unten auf <b>Code kopieren</b>.</li>
+      <li>Lege in Chrome ein Lesezeichen an: Menü (⋮) → ☆ Stern antippen → dann „Bearbeiten“.</li>
+      <li>Name: <code>statz</code></li>
+      <li>Bei URL alles löschen und den kopierten Code einfügen. Speichern.</li>
+    </ol>
+    <textarea id="code" readonly></textarea>
+    <button id="copy">Code kopieren</button>
+  </div>
+
+  <h2>2. Seite öffnen und Knopf benutzen</h2>
+  <div class="card">
+    <ol>
+      <li>Öffne in Chrome <b>fotmob.com</b> (Webseite, nicht die App) → Bundesliga → <b>Statistiken</b> → bei einem Spielerwert (z. B. „Expected goals“) auf <b>„Mehr“ / alle anzeigen</b>.</li>
+      <li>Tippe oben in die Adresszeile, schreibe <code>statz</code> und wähle das Lesezeichen mit dem Stern aus der Liste.</li>
+      <li>Es öffnet sich „Teilen“ oder ein Download. Schick die Datei einfach hier im Chat an Claude.</li>
+      <li>Bitte dasselbe noch einmal auf der Seite eines <b>einzelnen Spiels</b> (Spiel antippen → Reiter „Statistiken“ bzw. „Stats“).</li>
+    </ol>
+  </div>
+  <p class="muted">Der Knopf liest nur, was auf der geöffneten Seite ohnehin geladen ist. Er umgeht nichts und sendet nichts von selbst irgendwohin.</p>
+</main>
+<script>
+const CODE = "javascript:(()=>{try{const n=document.getElementById('__NEXT_DATA__');const out={url:location.href,title:document.title,at:new Date().toISOString(),nextData:n?n.textContent:null,html:n?null:document.documentElement.outerHTML};const txt=JSON.stringify(out);const name='statz-'+location.pathname.replace(/[^a-z0-9]+/gi,'_').slice(0,60)+'.json';const blob=new Blob([txt],{type:'application/json'});const file=new File([blob],name,{type:'application/json'});if(navigator.canShare&&navigator.canShare({files:[file]})){navigator.share({files:[file],title:'Statz Export'}).catch(()=>{});}else{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();}}catch(e){alert('Statz: '+e);}})();";
+document.getElementById("code").value = CODE;
+document.getElementById("copy").onclick = async () => {
+  const b = document.getElementById("copy");
+  try { await navigator.clipboard.writeText(CODE); } catch { const t = document.getElementById("code"); t.select(); document.execCommand("copy"); }
+  b.textContent = "✓ Kopiert"; setTimeout(() => (b.textContent = "Code kopieren"), 2000);
+};
+</script>
+</body>
+</html>
