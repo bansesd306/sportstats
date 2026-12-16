@@ -1,0 +1,1 @@
+{"plan":"Free","requests":{"current":0,"limit_day":100},"seasons":[{"year":2023,"current":false,"players":true},{"year":2024,"current":false,"players":true},{"year":2025,"current":false,"players":true},{"year":2026,"current":true,"players":true}],"fixturesErrors":{"plan":"Free plans do not have access to this season, try from 2022 to 2024."},"fixturesFound":0}
