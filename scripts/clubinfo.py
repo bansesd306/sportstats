@@ -26,11 +26,11 @@ UA = {"User-Agent": "StatzApp/1.0 (private football stats app; https://github.co
 _s = requests.Session()
 _s.headers.update(UA)
 MAX_AGE_DAYS = 7
-VERSION = 4
+VERSION = 5
 # Feste Wikipedia-Titel (de), wo die Suche danebenliegt. Schlüssel: Kurzname aus teams.json
 CLUB_TITLES = {"Deportivo": "Deportivo La Coruña", "Inter": "Inter Mailand", "Genoa": "CFC Genua 1893",
                "Napoli": "SSC Neapel", "Sassuolo": "US Sassuolo Calcio", "Torino": "FC Turin",
-               "Venezia": "Venezia FC", "Auxerre": "AJ Auxerre"}
+               "Venezia": "Venezia FC", "Auxerre": "AJ Auxerre", "Nice": "OGC Nizza"}
 STADIUM_TITLES = {"Fiorentina": "Stadio Artemio Franchi (Florenz)", "Monza": "Stadio Brianteo", "Augsburg": "WWK-Arena",
                   "Hull": "MKM Stadium", "Racing": "Campos de Sport de El Sardinero", "Bologna": "Stadio Renato Dall’Ara"}
 
