@@ -33,6 +33,7 @@ jobs:
       - name: Daten holen
         env:
           FOOTBALL_DATA_KEY: ${{ secrets.FOOTBALL_DATA_KEY }}
+          API_FOOTBALL_KEY: ${{ secrets.API_FOOTBALL_KEY }}
         run: |
           if [ "${{ github.event.schedule }}" = "*/15 14-22 * * 5,6,0" ]; then
             python scripts/fetch_data.py espn_live elo derive
