@@ -130,11 +130,24 @@ def _event(ev: dict, cid: str, cal: list) -> tuple[dict, dict] | None:
     return m, tinfo
 
 
+def _season_scoreboard(code: str, season: int) -> tuple[dict, list]:
+    """Ganze Saison vom ESPN-Scoreboard. Für die Europapokale lehnt ESPN Datumsbereiche ab (HTTP 400),
+    dann liefern wir nichts zurück und fetch_events nimmt die Team-Spielpläne."""
+    base = f"{espn.SITE}/{code}/scoreboard"
+    for url in (f"{base}?dates={season}0701-{season + 1}0630&limit=1000", f"{base}?dates={season}0701-{season + 1}0630"):
+        try:
+            sb = espn.jget(url, retries=0)
+            if sb.get("events"):
+                return sb, list(sb["events"])
+        except requests.RequestException as e:
+            print(f"[hinweis] {code} Jahresbereich: {e}")
+    return {}, []  # fetch_events holt dann die Spielpläne der einzelnen Teams
+
+
 def fetch_events(cid: str, season: int) -> tuple[list[dict], dict]:
     code = CUPS[cid]["code"]
-    sb = espn.jget(f"{espn.SITE}/{code}/scoreboard?dates={season}0701-{season + 1}0630&limit=1000")
+    sb, evs = _season_scoreboard(code, season)
     cal = _calendar_ranges(sb)
-    evs = list(sb.get("events", []))
     if len(evs) < 5:  # Rückfall: Spielpläne aller Teams
         try:
             tids = list(espn.fetch_teams(code))
@@ -318,10 +331,20 @@ def _walk(o):
 
 def fetch_uefa_season_ranking(season: int) -> list[dict]:
     """Offizielle UEFA-Saisonwertung der Länder (öffentliche Daten von uefa.com)."""
-    url = ("https://comp.uefa.com/v2/coefficients?coefficientRange=SEASON&coefficientType=MEN_ASSOCIATION"
-           f"&language=EN&page=1&pagesize=60&seasonYear={season + 1}")
-    r = requests.get(url, headers={"User-Agent": espn.HEADERS["User-Agent"], "Accept": "application/json"}, timeout=30)
-    r.raise_for_status()
+    hdr = {"User-Agent": espn.HEADERS["User-Agent"], "Accept": "application/json"}
+    errs, r = [], None
+    for rng in ("SEASON", "SEASONAL"):
+        for size in ("pagesize", "pageSize"):
+            url = (f"https://comp.uefa.com/v2/coefficients?coefficientRange={rng}&coefficientType=MEN_ASSOCIATION"
+                   f"&language=EN&page=1&{size}=60&seasonYear={season + 1}")
+            r = requests.get(url, headers=hdr, timeout=30)
+            if r.ok:
+                break
+            errs.append(f"{rng}/{size}: HTTP {r.status_code} {r.text[:260]!r}")
+        if r.ok:
+            break
+    if not r.ok:
+        raise RuntimeError(" | ".join(errs))
     d = r.json()
     members = (d.get("data") or {}).get("members") if isinstance(d, dict) else None
     if not isinstance(members, list):
@@ -380,8 +403,28 @@ def estimate_ranking(data: Path) -> list[dict]:
     return out
 
 
+def fetch_comp_logos(write) -> int:
+    """Wettbewerbs-Zeichen (Liga- und Pokallogos) aus den ESPN-Scoreboards -> cups/comps.json."""
+    codes = {**{k: v["code"] for k, v in CUPS.items()}, **espn.ESPN}
+    out = {}
+    for cid, code in codes.items():
+        try:
+            lgs = espn.jget(f"{espn.SITE}/{code}/scoreboard").get("leagues") or []
+            logos = (lgs[0].get("logos") if lgs else None) or []
+            dark = next((l["href"] for l in logos if "dark" in (l.get("rel") or []) and l.get("href")), None)
+            out[cid] = dark or next((l["href"] for l in logos if l.get("href")), None)
+        except Exception as e:  # noqa: BLE001
+            print(f"[hinweis] Wettbewerbslogo {cid}: {e}")
+        time.sleep(0.2)
+    out = {k: v for k, v in out.items() if v}
+    if out:
+        write("cups/comps.json", out)
+    return len(out)
+
+
 def run_all(data: Path, write, season: int) -> dict:
     info, errors = {}, []
+    info["logos"] = fetch_comp_logos(write)
     for cid in CUPS:
         try:
             info[cid] = run_cup(cid, data, write, season)

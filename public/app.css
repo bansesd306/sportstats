@@ -488,3 +488,10 @@ body.busy::before { opacity: 1; animation: busy 1.1s ease-in-out infinite; }
 .seasons .sy { text-align: center; font-size: 13px; font-weight: 700; color: var(--muted); }
 .seasons .shead { padding-top: 14px; padding-bottom: 10px; }
 .seasons .shead .row { gap: 8px; font-size: 14px; }
+
+/* ---------- Wettbewerbs-Leiste: Europapokal oben, Länder darunter ---------- */
+.leagues.intl { margin-top: 10px; } .leagues.intl + .leagues { margin-top: 6px; }
+.lg { display: inline-flex; align-items: center; gap: 6px; }
+.lg .cl { width: 18px; height: 18px; object-fit: contain; flex: none; }
+.lg .fl { font-size: 14px; line-height: 1; }
+.lgsep { display: none; }
