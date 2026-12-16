@@ -599,10 +599,13 @@ async function vTeam(id) {
     const last = mine.filter((m) => m.finished).slice(-3).reverse();
     const top = (players || []).filter((p) => p.tid === id).sort((a, b) => (b.g || 0) - (a.g || 0) || (b.xg || 0) - (a.xg || 0)).slice(0, 5);
     const tblGo = ` data-rk data-go="#/${S.lg}/tabelle"`;
-    body = `<div class="kpis four">${[["Platz", row.pos ?? "–", tblGo], ["Punkte", row.pts ?? "–", tblGo], ["Tore", `${row.gf ?? 0}:${row.ga ?? 0}`, rkAttr("t", "gf", id)], ["Elo", e?.elo ?? "–", rkAttr("te", "elo", id)]].map(([l, v, a]) => `<div class="kpi tap"${a}><b>${v}</b><span>${l}</span></div>`).join("")}</div>
-      ${ts ? `<div class="kpis four">${[["xG", f1(ts.xg), "xg"], ["xG gegen", f1(ts.opp_xg), "opp_xg"], ["xPts", f1(ts.xpts), "xpts"], ["Ballbesitz", Math.round(ts.possessionPct) + "%", "possessionPct"]].map(([l, v, k]) => `<div class="kpi tap"${rkAttr("t", k, id)}><b>${v}</b><span>${l}</span></div>`).join("")}</div>` : ""}
-      ${await teamDflKpis(id, mine)}
-      ${await teamOpta(id, teams)}
+    const gd = (row.gf ?? 0) - (row.ga ?? 0), xgd = ts ? ts.xg - ts.opp_xg : null;
+    const fm = await L("fotmob.json");
+    const allVals = `${ts ? `<div class="kpis four">${[["xG", f1(ts.xg), "xg"], ["xG gegen", f1(ts.opp_xg), "opp_xg"], ["xPts", f1(ts.xpts), "xpts"], ["Ballbesitz", Math.round(ts.possessionPct) + "%", "possessionPct"]].map(([l, v, k]) => `<div class="kpi tap"${rkAttr("t", k, id)}><b>${v}</b><span>${l}</span></div>`).join("")}</div>` : ""}
+      ${await teamDflKpis(id, mine)}${await teamOpta(id, teams)}`;
+    body = `<div class="kpis four">${[["Platz", row.pos ?? "–", tblGo], ["Punkte", row.pts ?? "–", tblGo], ["Tordifferenz", `<span class="${gd > 0 ? "pos" : gd < 0 ? "neg" : ""}">${sign(gd, 0)}</span>`, rkAttr("t", "gf", id)], ["xG-Differenz", xgd == null ? "–" : `<span class="${xgd > 0 ? "pos" : xgd < 0 ? "neg" : ""}">${sign(xgd)}</span>`, rkAttr("t", "xg", id)]].map(([l, v, a]) => `<div class="kpi tap"${a}><b>${v}</b><span>${l}</span></div>`).join("")}</div>
+      ${ts ? teamProfile(id, all, fm) : ""}
+      ${fold("team-alle", "Alle Werte", "Elo-Kurve, xG, xPts, Laufwerte und Opta-Werte mit Ligaplatz", `<div class="kpis four" style="margin-top:0">${[["Tore", `${row.gf ?? 0}:${row.ga ?? 0}`, rkAttr("t", "gf", id)], ["Elo", e?.elo ?? "–", rkAttr("te", "elo", id)]].map(([l, v, a]) => `<div class="kpi tap"${a}><b>${v}</b><span>${l}</span></div>`).join("")}</div>${allVals}`)}
       ${next ? `<div class="h">Nächstes Spiel</div>${matchCard(next, teams)}` : ""}
       ${last.length ? `<div class="h">Letzte Spiele</div>${last.map((m) => matchCard(m, teams)).join("")}` : ""}
       ${top.length ? `<div class="h">Top-Torschützen</div><div class="card tight list">${top.map((p) => `<a class="li tap" href="#/${S.lg}/spieler/${p.id}">${photo(p)}<span class="grow ell" style="font-weight:600">${esc(p.name)}</span><span class="small muted">xG ${f1(p.xg)}</span><b style="width:28px;text-align:right">${p.g || 0}</b></a>`).join("")}</div>` : ""}
@@ -612,8 +615,52 @@ async function vTeam(id) {
   return hero + seg + body;
 }
 
+/* Aufklappbarer Abschnitt; offen/zu bleibt beim Neuzeichnen erhalten */
+const OPEN = new Set(JSON.parse(sessionStorage.getItem("open") || "[]"));
+const fold = (key, title, sub, inner) => `<details class="fold" data-fold="${key}"${OPEN.has(key) ? " open" : ""}><summary><span class="grow"><b>${esc(title)}</b>${sub ? `<span class="tiny muted">${esc(sub)}</span>` : ""}</span><i class="chev"></i></summary><div class="foldin">${inner}</div></details>`;
+document.addEventListener("toggle", (e) => {
+  const d = e.target;
+  if (!(d instanceof HTMLDetailsElement) || !d.dataset.fold) return;
+  d.open ? OPEN.add(d.dataset.fold) : OPEN.delete(d.dataset.fold);
+  sessionStorage.setItem("open", JSON.stringify([...OPEN]));
+}, true);
+
+/* Team-Steckbrief: Stärken/Schwächen-Chips und ein Radar statt langer Zahlenlisten */
+// [Quelle, Schlüssel, Index (nur FotMob), Text gut, Text schlecht, weniger ist besser]
+const TEAM_CHIPS = [["t", "gf", 0, "Tore"], ["t", "xg", 0, "xG"], ["t", "totalShots", 0, "Schüsse"], ["t", "conv", 0, "Chancenverwertung"], ["tf", "bc", 0, "Großchancen"],
+  ["tf", "boxTouches", 0, "Strafraumkontakte"], ["t", "possessionPct", 0, "Ballbesitz"], ["t", "passPct", 0, "Passquote"], ["tf", "possWonAtt", 0, "Ballgewinne vorne"],
+  ["t", "ga", 0, "wenig Gegentore", "viele Gegentore", true], ["t", "opp_xg", 0, "wenig xG zugelassen", "viel xG zugelassen", true], ["t", "opp_totalShots", 0, "wenig Schüsse zugelassen", "viele Schüsse zugelassen", true],
+  ["t", "savePct", 0, "Paradenquote"], ["t", "interceptions", 0, "Abgefangene Bälle"], ["t", "wonCorners", 0, "Ecken"], ["tf", "bcm", 0, "wenig Großchancen vergeben", "viele Großchancen vergeben", true],
+  ["t", "foulsCommitted", 0, "wenig Fouls", "viele Fouls", true]];
+const TEAM_RADAR = [["t", "gf", 0, "Tore"], ["t", "xg", 0, "xG"], ["t", "totalShots", 0, "Schüsse"], ["tf", "bc", 0, "Groß-chancen"], ["tf", "boxTouches", 0, "Strafraum-kontakte"],
+  ["t", "possessionPct", 0, "Ball-besitz"], ["t", "passPct", 0, "Passquote"], ["tf", "possWonAtt", 0, "Ball-gewinne vorne"], ["t", "opp_xg", 0, "wenig xG-gegen", 0, true], ["t", "ga", 0, "wenig Gegen-tore", 0, true]];
+function teamRank(src, k, i, lower, id, all, fm) {
+  if (src === "t") { const n = Object.keys(all).length; return all[id]?.[k] == null ? null : { rk: rankOf(all, id, k, lower), n }; }
+  const T = fm?.teams || {}, v = T[id]?.[k]?.[i];
+  if (v == null) return null;
+  const vals = Object.values(T).map((x) => x[k]?.[i]).filter((x) => x != null);
+  return { rk: 1 + vals.filter((x) => (lower ? x < v : x > v)).length, n: vals.length };
+}
+function teamProfile(id, all, fm) {
+  const good = [], bad = [];
+  for (const [src, k, i, lGood, lBad, lower] of TEAM_CHIPS) {
+    const r = teamRank(src, k, i, lower, id, all, fm);
+    if (!r) continue;
+    const a = src === "t" ? rkAttr("t", k, id) : rkAttr("tf", k, i, id);
+    if (r.rk <= 3) good.push([r.rk, `<span class="chip good tap"${a}><b>${r.rk}.</b>${esc(lGood)}</span>`]);
+    else if (r.rk >= r.n - 2) bad.push([r.n - r.rk, `<span class="chip bad tap"${a}><b>${r.rk}.</b>${esc(lBad || lGood)}</span>`]);
+  }
+  const chips = (arr) => arr.sort((x, y) => x[0] - y[0]).slice(0, 5).map((x) => x[1]).join("");
+  const radar = TEAM_RADAR.map(([src, k, i, l, , lower]) => {
+    const r = teamRank(src, k, i, lower, id, all, fm);
+    return r ? { l, pc: Math.round(((r.n - r.rk) / Math.max(1, r.n - 1)) * 100), href: src === "t" ? rkHref("t", k, id) : rkHref("tf", k, i, id) } : null;
+  }).filter(Boolean);
+  return `${good.length || bad.length ? `<div class="h">Stärken und Schwächen</div><div class="card"><div class="chips">${chips(good)}${chips(bad)}</div><div class="tiny muted" style="margin-top:8px">Grün: Top 3 der Liga. Rot: unter den letzten 3. Die Zahl ist der Ligaplatz.</div></div>` : ""}
+    ${radar.length >= 5 ? `<div class="h">Profil im Ligavergleich</div><div class="card tight"><div class="pizza">${pizzaSvg(radar)}</div><div class="tiny muted" style="padding:0 14px 12px">Je weiter außen und grüner, desto besser im Vergleich zur Liga (100 = bester Wert, 0 = schlechtester). Tippe auf ein Stück für die Rangliste.</div></div>` : ""}`;
+}
+
 const OPTA_T = [["rating", 0, "FotMob-Bewertung", 2], ["xg", 0, "xG (Opta)", 1], ["xga", 0, "xG gegen (Opta)", 1, true], ["bc", 0, "Großchancen", 0], ["bcm", 0, "Großchancen vergeben", 0, true],
-  ["sot", 0, "Schüsse aufs Tor pro Spiel", 1], ["boxTouches", 0, "Ballkontakte im Strafraum", 0], ["poss", 0, "Ballbesitz", "%"], ["accPass", 0, "Angekommene Pässe pro Spiel", 0], ["accPass", 1, "Passquote", "%"],
+  ["boxTouches", 0, "Ballkontakte im Strafraum", 0], ["accPass", 0, "Angekommene Pässe pro Spiel", 0], ["accPass", 1, "Passquote", "%"],
   ["longBalls", 1, "Quote lange Bälle", "%"], ["crosses", 1, "Flankenquote", "%"], ["possWonAtt", 0, "Ballgewinne im letzten Drittel pro Spiel", 1], ["int", 0, "Abgefangene Bälle pro Spiel", 1],
   ["clear", 0, "Klärungen pro Spiel", 1], ["saves", 0, "Paraden pro Spiel", 1], ["fouls", 0, "Fouls pro Spiel", 1, true], ["cleanSheets", 0, "Zu-null-Spiele", 0]];
 async function teamOpta(id, teams) {
@@ -797,26 +844,70 @@ async function vSpieler(id) {
     if (!items.some((x) => x.disp !== "–")) return "";
     const rkp = (k) => (S.playerP90 && !NO_P90.has(k) ? ["p", k, id, "90"] : ["p", k, id]);
     const pizza = g !== "einsatz" && withPc.length >= 3 ? `<div class="pizza">${pizzaSvg(withPc.map((x) => ({ l: SHORT_L[x.k] || x.l, pc: x.pc, href: rkHref(...rkp(x.k)) })))}</div>` : "";
-    return `<div class="h">${title}</div><div class="card tight">${pizza}<div class="list">${items.map((x) => `<div class="kv tap"${rkAttr(...rkp(x.k))}><span class="k">${x.l}</span><span class="v">${x.disp}</span><span class="pct">${x.pc != null ? `<span class="pchip" style="background:${pcColor(x.pc)}">${x.pc}</span>` : ""}</span></div>`).join("")}</div></div>`;
+    return fold(`p-${g}`, title, foldSub(items), `<div class="card tight">${pizza}<div class="list">${items.map((x) => `<div class="kv tap"${rkAttr(...rkp(x.k))}><span class="k">${x.l}</span><span class="v">${x.disp}</span><span class="pct">${x.pc != null ? `<span class="pchip" style="background:${pcColor(x.pc)}">${x.pc}</span>` : ""}</span></div>`).join("")}</div></div>`);
   }).join("");
-  const pcNote = `<div class="card small" style="line-height:1.5"><b>So liest du die Kreise:</b> Jedes Stück ist ein Wert. Je weiter es nach außen geht und je grüner es ist, desto besser ist der Spieler darin im Vergleich zu allen Spielern ${S.cmpWorld ? "der Top-5-Ligen" : "der Liga"} ${S.cmpPos && POS_DE[p.pg] ? `auf derselben Position (${POS_DE[p.pg]})` : "aller Positionen"} mit mindestens 450 Minuten. Die Zahl heißt: besser als so viel Prozent dieser Spieler (pro 90 Minuten gerechnet). 50 ist Durchschnitt, 90 heißt Top 10 %. <b>Tippe auf einen Wert oder ein Stück</b>, dann siehst du die komplette Rangliste dazu.</div>`;
+  const pcNote = fold("p-help", "So liest du die Kreise", "Was die Zahlen 0 bis 100 bedeuten", `<div class="small" style="line-height:1.5;padding:0 6px 10px">Jedes Stück ist ein Wert. Je weiter es nach außen geht und je grüner es ist, desto besser ist der Spieler darin im Vergleich zu allen Spielern ${S.cmpWorld ? "der Top-5-Ligen" : "der Liga"} ${S.cmpPos && POS_DE[p.pg] ? `auf derselben Position (${POS_DE[p.pg]})` : "aller Positionen"} mit mindestens 450 Minuten. Die Zahl heißt: besser als so viel Prozent dieser Spieler (pro 90 Minuten gerechnet). 50 ist Durchschnitt, 90 heißt Top 10 %. <b>Tippe auf einen Wert oder ein Stück</b>, dann siehst du die komplette Rangliste dazu.</div>`);
   const lg = logs?.[id];
   let shotHtml = "", logHtml = "";
   if (lg?.shots?.length) shotHtml = `<div class="h">Schusskarte (${lg.shots.length} Schüsse)</div><div class="card">${pitchSvg(lg.shots, [], {})}
     <div class="legend"><span><i style="background:#36e2a0"></i>Tor</span><span><i style="background:#5ab0ff"></i>gehalten</span><span><i style="background:#8696a5"></i>daneben</span><span><i style="background:#ffc857"></i>geblockt</span><span>Größe = xG</span></div></div>`;
   if (lg?.games?.length) {
     const mById = Object.fromEntries(matches.map((m) => [m.id, m]));
-    logHtml = `<div class="h">Alle Spiele</div><div class="tblwrap"><table class="tbl"><thead><tr><th class="l">ST</th><th class="l">Gegner</th><th>Min</th><th>T</th><th>V</th><th>Sch</th><th>xG</th><th>xA</th><th class="l">Erg.</th></tr></thead><tbody>
+    logHtml = `${fold("p-log", `Alle Spiele (${lg.games.length})`, "Minuten, Tore, Vorlagen, Schüsse, xG und xA je Spiel", `<div class="tblwrap"><table class="tbl"><thead><tr><th class="l">ST</th><th class="l">Gegner</th><th>Min</th><th>T</th><th>V</th><th>Sch</th><th>xG</th><th>xA</th><th class="l">Erg.</th></tr></thead><tbody>
       ${lg.games.slice().sort((x, y) => (mById[y[0]]?.kickoff || "").localeCompare(mById[x[0]]?.kickoff || "")).map(([mid, opp, ha, min, g, a, sh, sot, xg, xa, yc, rc, st, gf, ga]) => {
         const o = teams[opp] || {}, md = mById[mid]?.md;
         const res = gf > ga ? "W" : gf === ga ? "D" : "L";
         return `<tr class="tap" data-go="#/${S.lg}/spiel/${mid}"><td class="l dim">${md ?? ""}</td><td class="l teamc"><div class="row">${crest(o, "sm")}<span class="ell">${ha === "a" ? "@ " : ""}${esc(o.short || "")}</span></div></td>
           <td>${min}${st ? "" : "*"}</td><td>${g || ""}</td><td>${a || ""}</td><td>${sh || ""}</td><td>${xg ? f2(xg) : ""}</td><td>${xa ? f2(xa) : ""}</td><td class="l"><span class="form"><i class="${res}" style="width:30px">${gf}:${ga}</i></span>${yc ? ` <span class="yc"></span>` : ""}${rc ? ` <span class="rc"></span>` : ""}</td></tr>`;
-      }).join("")}</tbody></table></div><p class="note">* eingewechselt · ST = Spieltag</p>`;
+      }).join("")}</tbody></table></div><p class="note">* eingewechselt · ST = Spieltag</p>`)}`;
   }
   const opta = await optaSections(id, p, pool, isGK);
-  return hero + tog + pcNote + sections + `<p class="note">xG und xA kommen aus unserem eigenen Modell.</p>` + (await statshubSection(id, p)) + opta + shotHtml + logHtml +
+  const prof = await playerProfile(id, p, pool, pctOf);
+  return hero + tog + prof + pcNote + `<div class="h">Alle Werte nach Bereich</div>` + sections + `<p class="note">xG und xA kommen aus unserem eigenen Modell.</p>` + (await statshubSection(id, p)) + opta + shotHtml + logHtml +
     `<button class="card tap" style="width:100%;text-align:center;font-weight:700;color:var(--accent)" data-pickplayer="${id}">${S.picks.includes(id) ? "✓ Für Vergleich gewählt" : "Mit anderem Spieler vergleichen"}</button>`;
+}
+
+/* Spieler-Steckbrief: eine Pizza mit den wichtigsten Werten für seine Position, dazu Stärken/Schwächen */
+// [Quelle, Schlüssel, Index (nur Opta), Kurzname]  Quelle e = eigene/DFL-Werte, o = Opta über FotMob
+const P_PROFILE = {
+  F: [["e", "npxg", 0, "npxG"], ["e", "g", 0, "Tore"], ["e", "sh", 0, "Schüsse"], ["e", "xgPerShot", 0, "xG/Schuss"], ["o", "boxTouches90", 0, "Strafraum-kontakte"], ["o", "dribbles90", 0, "Dribblings"],
+    ["e", "xa", 0, "xA"], ["e", "kp", 0, "Schuss-vorlagen"], ["o", "bcc", 0, "Groß-chancen kreiert"], ["o", "possWonAtt90", 0, "Ball-gewinne vorne"]],
+  M: [["e", "xa", 0, "xA"], ["e", "kp", 0, "Schuss-vorlagen"], ["o", "chances", 0, "Chancen-kreiert"], ["e", "npxg", 0, "npxG"], ["o", "dribbles90", 0, "Dribblings"], ["o", "accPass90", 0, "Pässe"],
+    ["o", "accPass90", 1, "Passquote"], ["o", "longBalls90", 0, "lange-Bälle"], ["o", "possWonAtt90", 0, "Ball-gewinne vorne"], ["o", "int90", 0, "Abgefangen"]],
+  D: [["o", "int90", 0, "Abgefangen"], ["o", "clear90", 0, "Klärungen"], ["o", "blocks90", 0, "Blocks"], ["e", "duelPct", 0, "Zweikampf-quote"], ["e", "aerialWon", 0, "Kopfball-duelle"],
+    ["o", "accPass90", 0, "Pässe"], ["o", "accPass90", 1, "Passquote"], ["o", "longBalls90", 0, "lange-Bälle"], ["e", "xa", 0, "xA"], ["e", "fc", 0, "wenig Fouls"]],
+  G: [["e", "savePct", 0, "Paraden-quote"], ["e", "gPrevented", 0, "verhindert"], ["e", "sv", 0, "Paraden"], ["e", "cs", 0, "zu null"], ["o", "accPass90", 1, "Passquote"], ["o", "longBalls90", 1, "Quote lange-Bälle"], ["o", "accPass90", 0, "Pässe"]],
+};
+const P_PROF_LONG = { npxg: "npxG", g: "Tore", sh: "Schüsse", xgPerShot: "xG pro Schuss", boxTouches90: "Strafraumkontakte", dribbles90: "Dribblings", xa: "xA", kp: "Schussvorlagen", bcc: "Großchancen kreiert",
+  possWonAtt90: "Ballgewinne vorne", chances: "Chancen kreiert", accPass90: "Pässe", longBalls90: "lange Bälle", int90: "Abgefangene Bälle", clear90: "Klärungen", blocks90: "Blocks", duelPct: "Zweikampfquote",
+  aerialWon: "Kopfballduelle", fc: "wenig Fouls", xg: "xG", fs: "Fouls gezogen", savePct: "Paradenquote", gPrevented: "verhinderte Gegentore", sv: "Paraden", cs: "Zu-null-Spiele" };
+const foldSub = (items) => { const top = items.filter((x) => x.pc != null).sort((a, b) => b.pc - a.pc)[0]; return `${items.length} Werte${top && top.pc >= 70 ? ` · am besten: ${String(top.l).replace(/ \(.*\)$/, "")} (${top.pc})` : ""}`; };
+async function playerProfile(id, p, pool, pctOf) {
+  if (p.min < 270) return "";
+  const fms = S.cmpWorld ? await Promise.all(LEAGUES.map((l) => load(`${l.id}/fotmob.json`))) : [await L("fotmob.json")];
+  const allP = Object.assign({}, ...fms.map((f) => f?.players || {}));
+  const mine = (await L("fotmob.json"))?.players?.[id];
+  const peers = pool.map((x) => allP[x.id]).filter(Boolean);
+  let defs = P_PROFILE[p.pg] || P_PROFILE.M;
+  // Ohne Opta-Werte (Spieler fehlt bei FotMob): mit eigenen Werten auffüllen
+  if (!mine && p.pg !== "G") defs = [...defs, ...[["e", "xg", 0, "xG"], ["e", "xa", 0, "xA"], ["e", "kp", 0, "Schuss-vorlagen"], ["e", "sh", 0, "Schüsse"], ["e", "fs", 0, "gefoult"], ["e", "fc", 0, "wenig Fouls"]].filter((d) => !defs.some((x) => x[1] === d[1]))];
+  const items = defs.map(([src, k, i, l]) => {
+    let pc = null, href;
+    if (src === "e") { pc = pctOf(k); href = rkHref("p", k, id, ...(NO_P90.has(k) ? [] : ["90"])); }
+    else {
+      const v = mine?.[k]?.[i], arr = peers.map((x) => x[k]?.[i]).filter((x) => x != null);
+      if (v != null && arr.length > 5) { const b = arr.filter((x) => x < v).length, same = arr.filter((x) => x === v).length; pc = Math.round(((b + same / 2) / arr.length) * 100); }
+      href = rkHref("pf", k, i, id);
+    }
+    const long = (P_PROF_LONG[k] || l.replace("-", "")) + (k === "accPass90" && i === 1 ? "" : k === "longBalls90" && i === 1 ? " (Quote)" : "");
+    return pc == null ? null : { l, long: i === 1 && k === "accPass90" ? "Passquote" : long, pc, href };
+  }).filter(Boolean);
+  if (items.length < 5) return "";
+  const good = items.filter((x) => x.pc >= 80).sort((a, b) => b.pc - a.pc).slice(0, 4), bad = items.filter((x) => x.pc <= 20).sort((a, b) => a.pc - b.pc).slice(0, 3);
+  const chip = (x, cls) => `<span class="chip ${cls} tap" data-rk data-go="${x.href}"><b>${x.pc}</b>${esc(x.long)}</span>`;
+  return `<div class="h">Profil${{ G: " als Torwart", D: " als Verteidiger", M: " als Mittelfeldspieler", F: " als Stürmer" }[p.pg] || ""}</div><div class="card tight"><div class="pizza">${pizzaSvg(items)}</div>
+    ${good.length || bad.length ? `<div class="chips" style="padding:0 14px 6px">${good.map((x) => chip(x, "good")).join("")}${bad.map((x) => chip(x, "bad")).join("")}</div>` : ""}
+    <div class="tiny muted" style="padding:4px 14px 12px">Die wichtigsten Werte für diese Position, pro 90 Minuten. Grün = Top 20 %, Rot = untere 20 %. Alle weiteren Werte stehen unten zum Aufklappen.</div></div>`;
 }
 
 /* Zweikämpfe & Tacklings aus StatsHub (tägliche Bestenlisten, nur die Besten der Liga) */
@@ -827,7 +918,7 @@ async function statshubSection(id, p) {
     .filter(([k]) => x[k] && !(p.dist != null && k !== "tackles"))
     .map(([k, l]) => { const [v, rank, min] = x[k]; return `<div class="kv tap"${rkAttr("p", { tackles: "s_tackles", aerialsWon: "aerialWon" }[k] || k, id, S.playerP90 ? "90" : "")}><span class="k">${l}</span><span class="v">${S.playerP90 && min ? f2((v / min) * 90) : int(v)}</span><span class="pct"><span class="pchip" style="background:${pcColor(Math.max(0, 100 - (rank - 1) * 2.5))}">#${rank}</span></span></div>`; });
   if (!rows.length) return "";
-  return `<div class="h">Zweikämpfe & Tacklings</div><div class="card tight"><div class="list">${rows.join("")}</div></div>
+  return fold("p-statshub", "Zweikämpfe & Tacklings", `${rows.length} Werte von StatsHub`, `<div class="card tight"><div class="list">${rows.join("")}</div></div>`) + `
     <p class="note">Quelle: StatsHub${sh.at ? `, Stand ${dt(sh.at, { day: "2-digit", month: "2-digit" })}` : ""} · Die Zahl im Kreis ist der Platz in der Liga (gezählt werden nur die besten ${Math.max(...Object.values(sh.n || { a: 30 }))}).</p>`;
 }
 
@@ -862,7 +953,7 @@ async function optaSections(id, p, pool, isGK) {
     if (!items.length) return "";
     const withPc = items.filter((x) => x.pc != null);
     const pizza = withPc.length >= 3 ? `<div class="pizza">${pizzaSvg(withPc.map((x) => ({ l: x.l.replace(/ pro 90$/, "").replace(/^Angekommene /, ""), pc: x.pc, href: x.href })))}</div>` : "";
-    return `<div class="h">${title}</div><div class="card tight">${pizza}<div class="list">${items.map((x) => `<div class="kv tap" data-rk data-go="${x.href}"><span class="k">${x.l}</span><span class="v">${x.disp}</span><span class="pct">${x.pc != null ? `<span class="pchip" style="background:${pcColor(x.pc)}">${x.pc}</span>` : ""}</span></div>`).join("")}</div></div>`;
+    return fold(`po-${g}`, title, foldSub(items), `<div class="card tight">${pizza}<div class="list">${items.map((x) => `<div class="kv tap" data-rk data-go="${x.href}"><span class="k">${x.l}</span><span class="v">${x.disp}</span><span class="pct">${x.pc != null ? `<span class="pchip" style="background:${pcColor(x.pc)}">${x.pc}</span>` : ""}</span></div>`).join("")}</div></div>`);
   }).join("");
   const at = (await L("fotmob.json"))?.at;
   return html + `<p class="note">Opta-Werte über FotMob, geladen mit dem Daten-Knopf${at ? ` am ${dt(at, { day: "2-digit", month: "2-digit" })}` : ""}. Werte „pro 90“ und Quoten zählen FotMob-seitig nur Spieler mit genug Einsatzzeit.</p>`;
@@ -1077,13 +1168,15 @@ async function statsOverview(teams) {
   const block = (k) => {
     if (!label[k]) return "";
     const gk = label[k].includes("(Torwart)") || ["sv", "cs", "gPrevented"].includes(k);
-    const minMin = RATE.has(k) || k.startsWith("o_") ? 450 : 0;
-    const top = players.filter((p) => p.min >= minMin && (!gk || p.pg === "G") && pval(p, k, false) != null && (k !== "gPrevented" || p.pg === "G"))
-      .sort((a, b) => pval(b, k, false) - pval(a, k, false)).slice(0, 5);
-    if (!top.length || !pval(top[0], k, false)) return "";
+    const per90 = k === "dist"; // Laufdistanz fair pro 90 Minuten statt Saisonsumme
+    const minMin = RATE.has(k) || k.startsWith("o_") || per90 ? 450 : 0;
+    const val = (p) => pval(p, k, per90);
+    const top = players.filter((p) => p.min >= minMin && (!gk || p.pg === "G") && val(p) != null && (k !== "gPrevented" || p.pg === "G"))
+      .sort((a, b) => val(b) - val(a)).slice(0, 5);
+    if (!top.length || !val(top[0])) return "";
     const dec = ["xg", "npxg", "xa", "gPrevented"].includes(k);
-    return `<div class="card ov"><div class="ovh"><b>${esc(label[k].replace(" (Torwart)", "").replace(" (Opta)", ""))}</b>${k.startsWith("o_") ? `<span class="tag">Opta</span>` : ""}<button class="ovall" data-statjump="${k}">Alle →</button></div>
-      ${top.map((p, i) => `<a class="ovr tap" href="#/${S.lg}/spieler/${p.id}"><span class="dim small" style="width:16px">${i + 1}</span>${photo(p)}<span class="grow" style="min-width:0"><div class="ell" style="font-weight:${i ? 600 : 800}">${esc(p.name)}</div><div class="row tiny muted" style="gap:5px">${crest(teams[p.tid], "sm")}<span class="ell">${esc(teams[p.tid]?.short || "")}</span></div></span><b class="num ${i ? "" : "pos"}" style="font-size:${i ? 16 : 19}px">${catFmt(k, pval(p, k, false), dec)}</b></a>`).join("")}</div>`;
+    return `<div class="card ov"><div class="ovh"><b>${esc(per90 ? "Laufdistanz pro 90 (km)" : label[k].replace(" (Torwart)", "").replace(" (Opta)", ""))}</b>${k.startsWith("o_") ? `<span class="tag">Opta</span>` : ""}<button class="ovall" data-statjump="${k}">Alle →</button></div>
+      ${top.map((p, i) => `<a class="ovr tap" href="#/${S.lg}/spieler/${p.id}"><span class="dim small" style="width:16px">${i + 1}</span>${photo(p)}<span class="grow" style="min-width:0"><div class="ell" style="font-weight:${i ? 600 : 800}">${esc(p.name)}</div><div class="row tiny muted" style="gap:5px">${crest(teams[p.tid], "sm")}<span class="ell">${esc(teams[p.tid]?.short || "")}</span></div></span><b class="num ${i ? "" : "pos"}" style="font-size:${i ? 16 : 19}px">${catFmt(k, val(p), dec)}</b></a>`).join("")}</div>`;
   };
   const ts = await L("teamstats.json");
   const tblock = (k, l, lower) => {
@@ -1223,7 +1316,7 @@ async function vMehr() {
   return facts + lex + `<div class="h">Datenstand</div><div class="card tight list">${src || `<div class="kv muted">Noch keine Daten</div>`}</div>
     <div class="h">Woher die Daten kommen</div><div class="card small" style="line-height:1.6">Spiele, Aufstellungen, Spielstatistiken, Kader und Schüsse: ESPN.<br>Bundesliga-Laufdaten, offizielles xG und Formationen: bundesliga.com.<br>Schlagzeilen: RSS-Feeds von kicker, Sportschau, 11FREUNDE, BBC und ESPN.<br>xG, xA, xPts: eigenes Modell, trainiert auf 6.400 Schüssen aus StatsBomb Open Data.<br>Marktwerte und Fotos: Transfermarkt-Datensatz von dcaribou (Stand Juni 2026).<br>Zweikämpfe, Kopfballduelle und Tacklings: StatsHub, täglich über Claude abgerufen.<br>Zweitmeinung bei den Prognosen: football-charts.com.<br>Elo, Prognosen, Serien: eigene Berechnung.</div>
     <div class="h">Daten holen (FotMob, Sofascore)</div><a class="card tap" style="display:block" href="upload.html"><b style="color:var(--accent)">GitHub-Schlüssel für den Knopf eintragen →</b><div class="small muted" style="margin-top:4px">Einmalig, damit der Knopf die Daten selbst speichern kann.</div></a><a class="card tap" style="display:block" href="import.html"><b style="color:var(--accent)">Daten holen →</b><div class="small muted" style="margin-top:4px">Lesezeichen, mit dem du Statistikseiten selbst an Statz übergibst.</div></a>
-    <div class="h">Version</div><div class="card small">App-Stand 16.12. 19:00 UTC</div>
+    <div class="h">Version</div><div class="card small">App-Stand 16.12. 19:30 UTC</div>
     <div class="h">Als App installieren</div>${isApp() ? `<div class="card small">✓ Statz läuft als App, ohne Browser-Leiste.</div>` : `${installPrompt ? `<button class="card tap" style="width:100%;text-align:center;font-weight:800;color:var(--accent)" data-install>Statz als App installieren</button>` : ""}<div class="card small" style="line-height:1.6">Dann liegt Statz als eigenes Symbol auf dem Startbildschirm und öffnet sich ohne Chrome-Leiste.<br><b>Android:</b> in Chrome oben rechts auf ⋮ tippen, dann „App installieren“ (oder „Zum Startbildschirm hinzufügen“ → „Installieren“).<br><b>iPhone:</b> in Safari auf Teilen tippen, dann „Zum Home-Bildschirm“.</div>`}`;
 }
 
