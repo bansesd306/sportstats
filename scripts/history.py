@@ -27,7 +27,7 @@ from espn import DE_NAMES, ESPN, SITE, jget
 
 STANDINGS = "https://site.api.espn.com/apis/v2/sports/soccer"
 FIRST_SEASON = 2005
-MAX_REQUESTS = 450
+MAX_REQUESTS = 1500
 # Ligen, deren Abschlusstabellen wir für „Platz in Saison X“ brauchen (1. und 2. Liga der Top-5-Länder)
 TABLE_LEAGUES = {"ger.1": "Bundesliga", "ger.2": "2. Bundesliga", "eng.1": "Premier League", "eng.2": "Championship",
                  "esp.1": "La Liga", "esp.2": "La Liga 2", "ita.1": "Serie A", "ita.2": "Serie B",
@@ -47,6 +47,12 @@ COMP_DE = {
     "French Ligue 1": "Ligue 1", "French Ligue 2": "Ligue 2", "French Coupe de France": "Coupe de France",
     "French Coupe de la Ligue": "Coupe de la Ligue", "French Trophée des Champions": "Supercup",
 }
+# Zusätzliche Wettbewerbe je Heimatliga (ESPN-Codes): Pokal und Europapokal. Der Teamspielplan einer Liga
+# enthält nur Ligaspiele, Pokale müssen mit eigenem Code abgefragt werden. Name kommt aus dieser Tabelle.
+CUPS = {"ger.1": [("ger.dfb_pokal", "DFB-Pokal")], "eng.1": [("eng.fa", "FA Cup"), ("eng.league_cup", "League Cup")],
+        "esp.1": [("esp.copa_del_rey", "Copa del Rey")], "ita.1": [("ita.coppa_italia", "Coppa Italia")],
+        "fra.1": [("fra.coupe_de_france", "Coupe de France")]}
+EURO = [("uefa.champions", "Champions League"), ("uefa.europa", "Europa League"), ("uefa.europa.conf", "Conference League")]
 FRIENDLY = ("friendl", "club friendly", "testspiel")
 
 
@@ -75,7 +81,7 @@ def team_name(t: dict) -> str:
     return DE_NAMES.get(dn, (dn, t.get("shortDisplayName") or dn))[1]
 
 
-def parse_schedule_event(ev: dict) -> tuple[list, dict] | None:
+def parse_schedule_event(ev: dict, forced: str | None = None) -> tuple[list, dict] | None:
     """-> ([datum, wettbewerb, heimId, gastId, heimTore, gastTore, eventId, elfmeter], {teamId: name})"""
     comp = (ev.get("competitions") or [{}])[0]
     st = (comp.get("status") or ev.get("status") or {}).get("type", {})
@@ -89,6 +95,7 @@ def parse_schedule_event(ev: dict) -> tuple[list, dict] | None:
         return None
     lg = ev.get("league") or {}
     cname = comp_name(lg.get("name") or lg.get("shortName") or (ev.get("season") or {}).get("displayName") or "")
+    cname = forced or cname
     if any(f in cname.lower() for f in FRIENDLY):
         return None
     pens = None
@@ -172,35 +179,42 @@ def run(data: Path, write, season_now: int) -> dict:
     # Laufende Saison zuerst (höchstens einmal pro Tag), danach ältere Saisons von neu nach alt
     order = [season_now] + list(range(season_now - 1, FIRST_SEASON - 1, -1))
     for s in order:
-        for tid, code in league_teams.items():
+        for tid, home in league_teams.items():
             f = files[tid]
             done = f.setdefault("done", {})
-            if s < season_now and str(s) in done:
-                continue
-            if s == season_now and done.get(str(s)) == today:
-                continue
-            if budget[0] <= 0:
-                break
-            budget[0] -= 1
-            try:
-                d = jget(f"{SITE}/{code}/teams/{tid}/schedule?season={s}")
-            except requests.RequestException as e:
-                print(f"[hinweis] Historie {tid} {s}: {e}")
-                continue
-            games = {g[6] or f"{g[0]}{g[2]}{g[3]}": g for g in f.get("g", [])}
-            names = f.setdefault("t", {})
-            for ev in d.get("events", []):
-                r = parse_schedule_event(ev)
-                if not r:
+            jobs = [(home, str(s), None)] + [(c, f"{s}:{c}", n) for c, n in CUPS.get(home, []) + EURO]
+            for code, key, forced in jobs:
+                if s < season_now and key in done:
                     continue
-                row, nm = r
-                games[row[6] or f"{row[0]}{row[2]}{row[3]}"] = row
-                names.update(nm)
-            f["g"] = sorted(games.values(), key=lambda g: g[0])
-            done[str(s)] = today if s == season_now else 1
-            fetched += 1
-            time.sleep(0.2)
+                if s == season_now and done.get(key) == today:
+                    continue
+                if budget[0] <= 0:
+                    break
+                budget[0] -= 1
+                try:
+                    d = jget(f"{SITE}/{code}/teams/{tid}/schedule?season={s}")
+                except requests.RequestException as e:
+                    # 400/404: Team spielte in dieser Saison nicht im Wettbewerb -> als erledigt markieren
+                    if getattr(getattr(e, "response", None), "status_code", None) in (400, 404) and forced:
+                        done[key] = today if s == season_now else 1
+                    else:
+                        print(f"[hinweis] Historie {tid} {code} {s}: {e}")
+                    continue
+                games = {g[6] or f"{g[0]}{g[2]}{g[3]}": g for g in f.get("g", [])}
+                names = f.setdefault("t", {})
+                for ev in d.get("events", []):
+                    r = parse_schedule_event(ev, forced)
+                    if not r:
+                        continue
+                    row, nm = r
+                    games[row[6] or f"{row[0]}{row[2]}{row[3]}"] = row
+                    names.update(nm)
+                f["g"] = sorted(games.values(), key=lambda g: g[0])
+                done[key] = today if s == season_now else 1
+                fetched += 1
+                time.sleep(0.15)
 
+    budget[0] = max(budget[0], 60)  # Vorschauen der nächsten Tage haben Vorrang vor dem Historienaufbau
     # Direkter Vergleich aus der ESPN-Spielvorschau für Spiele der nächsten 8 Tage
     h2h_added = 0
     now = datetime.now(timezone.utc)
