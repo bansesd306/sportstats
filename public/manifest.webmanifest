@@ -1,9 +1,12 @@
 {
   "name": "Statz – Fußballstatistiken",
   "short_name": "Statz",
+  "id": "./",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
+  "display_override": ["standalone"],
+  "orientation": "portrait",
   "background_color": "#0f1419",
   "theme_color": "#0f1419",
   "lang": "de",

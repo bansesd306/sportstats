@@ -112,7 +112,8 @@ def run(data: Path, write, leagues) -> dict:
 
         nxt = []
         fixtures = (_get(f"/leagues/{key}/fixtures/").get("matches") or [])[:20]
-        cals = [((m.get("model_predictions") or {}).get("dc_v2") or {}).get("calibrated") or {} for m in fixtures]
+        # „calibrated“ ist oft leer; dann gelten die Rohwerte des Modells (mit eigenem Remis-Wert)
+        cals = [(lambda d: d.get("calibrated") or d.get("raw") or {})(((m.get("model_predictions") or {}).get("dc_v2") or {})) for m in fixtures]
         frac = all((c.get("home") or 0) + (c.get("away") or 0) <= 1.0001 for c in cals)
         for m, cal in zip(fixtures, cals):
             hid, aid = find(m.get("home_team", "")), find(m.get("away_team", ""))
@@ -122,7 +123,8 @@ def run(data: Path, write, leagues) -> dict:
                 continue
             if h is None or a is None:
                 continue
-            nxt.append({"hid": hid, "aid": aid, "date": m.get("match_date"), "p": [round(h), round(max(0.0, 100 - h - a)), round(a)]})
+            d = _pct(cal.get("draw"), frac) if cal.get("draw") is not None else max(0.0, 100 - h - a)
+            nxt.append({"hid": hid, "aid": aid, "date": m.get("match_date"), "p": [round(h), round(d), round(a)]})
 
         season, seen = {}, {}
         proj = (_get(f"/leagues/{key}/projection/").get("projection") or {}).get("teams") or {}
