@@ -78,6 +78,12 @@ const LL = async (lg, f) => {
       const add = (p) => { const x = dfl[p.id]; if (!x) return; DFL_KEYS.forEach((k) => { if (x[k] != null) p[k] = x[k]; }); if (x.games != null) p.dflGames = x.games; if (x.img) p.dimg = x.img; };
       if (Array.isArray(d)) d.forEach(add); else Object.values(d).forEach((arr) => (arr || []).forEach(add));
     }
+    // Marktwert, starker Fuß und Größe von StatsHub (täglich nachgeladen) gehen vor dem Transfermarkt-Stand vom Juni
+    const mvx = await load(`${lg}/mvx.json`);
+    if (mvx) {
+      const addM = (p) => { const x = mvx[p.id]; if (!x) return; if (x.mv) { p.mv = x.mv; p.mvAt = x.at; } if (x.foot) p.foot = x.foot; if (x.h && !p.height) p.height = x.h; };
+      if (Array.isArray(d)) d.forEach(addM); else Object.values(d).forEach((arr) => (arr || []).forEach(addM));
+    }
     const fm = await load(`${lg}/fotmob.json`);
     if (fm?.players) {
       const addO = (p) => { const x = fm.players[p.id]; if (!x) return; for (const [k, src, i] of OPTA_FIELDS) if (x[src]?.[i] != null) p[k] = x[src][i]; };
@@ -619,7 +625,7 @@ async function vTeam(id) {
             <div class="mv">${p.mv ? mvFmt(p.mv) : ""}</div></a>`;
         }).join("")}</div>`;
       }
-      body += `<p class="note">Marktwerte und Fotos: Transfermarkt-Datensatz mit Stand Juni 2026. Er wird vom Anbieter nicht mehr aktualisiert, Neuzugänge seit dem Sommer haben deshalb oft noch keinen Wert oder kein Foto.</p>`;
+      body += `<p class="note">Marktwerte: StatsHub, täglich werden rund 100 Spieler aufgefrischt; wo noch nichts da ist, Transfermarkt-Stand Juni 2026. Fotos: Transfermarkt-Datensatz (Juni 2026), Neuzugänge haben deshalb teils noch kein Foto.</p>`;
     }
   } else if (S.teamTab === "spiele") {
     body = `<div class="card tight list">${mine.map((m) => {
@@ -1377,7 +1383,7 @@ async function vMehr() {
   return facts + lex + `<div class="h">Datenstand</div><div class="card tight list">${src || `<div class="kv muted">Noch keine Daten</div>`}</div>
     <div class="h">Woher die Daten kommen</div><div class="card small" style="line-height:1.6">Spiele, Aufstellungen, Spielstatistiken, Kader und Schüsse: ESPN.<br>Bundesliga-Laufdaten, offizielles xG und Formationen: bundesliga.com.<br>Schlagzeilen: RSS-Feeds von kicker, Sportschau, 11FREUNDE, BBC und ESPN.<br>xG, xA, xPts: eigenes Modell, trainiert auf 6.400 Schüssen aus StatsBomb Open Data.<br>Marktwerte und Fotos: Transfermarkt-Datensatz von dcaribou (Stand Juni 2026).<br>Zweikämpfe, Kopfballduelle und Tacklings: StatsHub, täglich über Claude abgerufen.<br>Zweitmeinung bei den Prognosen: football-charts.com.<br>Elo, Prognosen, Serien: eigene Berechnung.</div>
     <div class="h">Daten holen (FotMob, Sofascore)</div><a class="card tap" style="display:block" href="upload.html"><b style="color:var(--accent)">GitHub-Schlüssel für den Knopf eintragen →</b><div class="small muted" style="margin-top:4px">Einmalig, damit der Knopf die Daten selbst speichern kann.</div></a><a class="card tap" style="display:block" href="import.html"><b style="color:var(--accent)">Daten holen →</b><div class="small muted" style="margin-top:4px">Lesezeichen, mit dem du Statistikseiten selbst an Statz übergibst.</div></a>
-    <div class="h">Version</div><div class="card small">App-Stand 16.12. 22:00 UTC</div>
+    <div class="h">Version</div><div class="card small">App-Stand 16.12. 22:30 UTC</div>
     <div class="h">Als App installieren</div>${isApp() ? `<div class="card small">✓ Statz läuft als App, ohne Browser-Leiste.</div>` : `${installPrompt ? `<button class="card tap" style="width:100%;text-align:center;font-weight:800;color:var(--accent)" data-install>Statz als App installieren</button>` : ""}<div class="card small" style="line-height:1.6">Dann liegt Statz als eigenes Symbol auf dem Startbildschirm und öffnet sich ohne Chrome-Leiste.<br><b>Android:</b> in Chrome oben rechts auf ⋮ tippen, dann „App installieren“ (oder „Zum Startbildschirm hinzufügen“ → „Installieren“).<br><b>iPhone:</b> in Safari auf Teilen tippen, dann „Zum Home-Bildschirm“.</div>`}`;
 }
 
