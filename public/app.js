@@ -911,7 +911,7 @@ const TEAM_GROUPS = {
   abwehr: ["Abwehr", [["ga", "Gegentore", 0, true], ["opp_xg", "xG gegen (xGA)", 2, true], ["opp_totalShots", "Schüsse gegen", 0, true], ["opp_shotsOnTarget", "Schüsse aufs Tor gegen", 0, true], ["saves", "Paraden"], ["savePct", "Paradenquote", "%"], ["totalTackles", "Tacklings"], ["tacklePct", "Erfolgreiche Tacklings", "%"], ["interceptions", "Abgefangene Bälle"], ["totalClearance", "Klärungen"]]],
   passen: ["Ballbesitz & Pässe", [["possessionPct", "Ballbesitz Ø", "%"], ["totalPasses", "Pässe"], ["accuratePasses", "Angekommene Pässe"], ["passPct", "Passquote", "%"], ["totalCrosses", "Flanken"], ["crossPct", "Flankenquote", "%"], ["totalLongBalls", "Lange Bälle"], ["longPct", "Quote lange Bälle", "%"]]],
   disziplin: ["Disziplin", [["foulsCommitted", "Fouls", 0, true], ["yellowCards", "Gelbe Karten", 0, true], ["redCards", "Rote Karten", 0, true]]],
-  erwartet: ["Erwartete Werte", [["gd", "Tordifferenz"], ["xgd", "xG-Differenz", 2], ["fin", "Tore minus xG (Abschlussstärke)", 2], ["gkd", "xG gegen minus Gegentore (Abwehr/Torwart)", 2], ["xpts", "Expected Points (xPts)", 2], ["xgot", "xGOT (aufs Tor)", 2], ["opp_xgot", "xG aufs Tor gegen", 2, true]]],
+  erwartet: ["Erwartete Werte", [["gd", "Tordifferenz", "d0"], ["xgd", "xG-Differenz", "d2"], ["fin", "Tore minus xG (Abschlussstärke)", "d2"], ["gkd", "xG gegen minus Gegentore (Abwehr/Torwart)", "d2"], ["xpts", "Expected Points (xPts)", 2], ["xgot", "xGOT (aufs Tor)", 2], ["opp_xgot", "xG aufs Tor gegen", 2, true]]],
 };
 function teamDerived(ts) {
   if (!ts) return null;
@@ -959,8 +959,8 @@ async function vTeam(id) {
       const tot = ts[k], pg = AVG_KEYS.has(k) ? null : (tot || 0) / (ts.games || 1);
       const rk = rankOf(all, id, k, low);
       const pc = Math.round(((n - rk) / Math.max(1, n - 1)) * 100);
-      const v = fmt === "%" ? Math.round(tot || 0) + "%" : fmt === 2 ? f1(tot) : int(tot);
-      return `<div class="kv tap"${rkAttr("t", k, id)}><span class="k">${l}<div class="tiny dim">${pg != null ? `${f2(pg)} pro Spiel` : "Saisonschnitt"}</div></span><span class="v">${v}</span>
+      const v = fmt === "d0" ? sign(tot, 0) : fmt === "d2" ? sign(tot, 2) : fmt === "%" ? Math.round(tot || 0) + "%" : fmt === 2 ? f1(tot) : int(tot);
+      return `<div class="kv tap"${rkAttr("t", k, id)}><span class="k">${l}<div class="tiny dim">${pg != null ? `${typeof fmt === "string" && fmt[0] === "d" ? sign(pg, 2) : f2(pg)} pro Spiel` : "Saisonschnitt"}</div></span><span class="v">${v}</span>
         <span class="pct"><div class="pbar"><i style="width:${Math.max(4, pc)}%;background:${pc >= 70 ? "var(--win)" : pc >= 40 ? "var(--blue)" : "var(--red)"}"></i></div><div class="ptxt">Platz ${rk}</div></span></div>`;
     }).join("");
     body = gseg + `<div class="card tight list">${rows}</div><p class="note">Saisonwerte aus ${ts.games} Ligaspielen. Der Balken zeigt den Rang in der Liga, pro Spiel gerechnet. Tippe auf einen Wert für die komplette Rangliste aller Teams.</p>`;
@@ -1417,7 +1417,7 @@ function tMeta(kind, k, i) {
   const c = TEAM_CATS.find((x) => x[0] === k);
   return c ? { l: c[1], fmt: AVG_KEYS.has(k) ? "%" : 0, lower: c[2] } : { l: k, fmt: 0 };
 }
-const rkFmt = (v, fmt, dec) => (v == null || isNaN(v) ? "–" : fmt === "raw" ? Math.round(v) : fmt === "mv" ? mvFmt(v).replace(" €", "") : fmt === "%" ? Math.round(v) + "%" : fmt === 2 || dec ? f2(v) : fmt === 1 ? f1(v) : int(v));
+const rkFmt = (v, fmt, dec) => (v == null || isNaN(v) ? "–" : fmt === "d0" ? sign(v, 0) : fmt === "d2" ? sign(v, 2) : fmt === "raw" ? Math.round(v) : fmt === "mv" ? mvFmt(v).replace(" €", "") : fmt === "%" ? Math.round(v) + "%" : fmt === 2 || dec ? f2(v) : fmt === 1 ? f1(v) : int(v));
 function parseRk(arg) {
   const parts = decodeURIComponent(arg || "").split("~");
   const kind = parts[0], two = kind === "pf" || kind === "tf";
