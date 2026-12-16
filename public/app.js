@@ -479,7 +479,7 @@ function crestOf(id, name, teams) {
   const t = teams[id];
   if (t) return crest(t, "md");
   const nm = esc(name || "?");
-  return `<img class="crest md" loading="lazy" referrerpolicy="no-referrer" src="https://a.espncdn.com/i/teamlogos/soccer/500/${esc(id)}.png" alt="${nm}" title="${nm}" onerror="this.outerHTML='<span class=&quot;small muted&quot;>${nm.replace(/'/g, "")}</span>'">`;
+  return `<img class="crest md" loading="lazy" referrerpolicy="no-referrer" src="https://a.espncdn.com/i/teamlogos/soccer/500/${esc(id)}.png" alt="${nm}" title="${nm}" onerror="this.outerHTML='<span class=&quot;crest md&quot;></span>'">`;
 }
 const resOf = (g, tid) => { const my = g[2] === tid ? g[4] : g[5], op = g[2] === tid ? g[5] : g[4]; if (my !== op) return my > op ? "W" : "L"; if (g[7]) { const [x, y] = g[7].split(":").map(Number); return (g[2] === tid ? x > y : y > x) ? "W" : "L"; } return "D"; };
 const resOf90 = (g, tid) => { const my = g[2] === tid ? g[4] : g[5], op = g[2] === tid ? g[5] : g[4]; return my > op ? "W" : my < op ? "L" : "D"; };
@@ -539,9 +539,9 @@ async function vorbericht(m, h, a, colors, teams, matches, done) {
     const gs = T.games.filter((g) => g[0] < cut && g[6] !== m.id).slice(-6).reverse();
     if (!gs.length) return "";
     return `<div class="card tight list"><div class="li" style="gap:10px">${crest(t, "sm")}<b class="grow ell">${esc(t.short || t.name)}</b>${formHtml(gs.slice().reverse().map((g) => resOf(g, tid)), 6)}</div>
-      ${gs.map((g) => { const home = g[2] === tid, oid = home ? g[3] : g[2]; const inLg = matches.some((x) => x.id === g[6]);
-        return `<${inLg ? `a href="#/${S.lg}/spiel/${g[6]}"` : "div"} class="li frow ${inLg ? "tap" : ""}"><span class="tiny dim" style="width:58px">${dDate(g[0])}</span><span class="tiny muted ell" style="width:62px">${esc(compShort(g[1]))}</span>
-          <span class="grow row opp">${home ? "" : `<span class="tiny dim">@</span>`}${crestOf(oid, T.names[oid] || H.names[oid] || A.names[oid], teams)}</span><span class="sc ${resOf(g, tid)}">${home ? g[4] : g[5]}:${home ? g[5] : g[4]}${g[7] ? "*" : ""}</span></${inLg ? "a" : "div"}>`; }).join("")}</div>`;
+      ${gs.map((g) => { const oname = (id) => teams[id]?.short || teams[id]?.name || T.names[id] || H.names[id] || A.names[id] || ""; const home = g[2] === tid, oid = home ? g[3] : g[2]; const inLg = matches.some((x) => x.id === g[6]);
+        return `<${inLg ? `a href="#/${S.lg}/spiel/${g[6]}"` : "div"} class="li frow ${inLg ? "tap" : ""}"><span class="tiny dim" style="width:50px;flex:none">${dDate(g[0])}</span><span class="tiny muted ell" style="width:38px;flex:none">${esc(compShort(g[1]))}</span>
+          <span class="hag ${home ? "hm" : "aw"}" title="${home ? "Heimspiel" : "Auswärtsspiel"}">${home ? "H" : "A"}</span><span class="oc">${crestOf(oid, oname(oid), teams)}</span><span class="grow ell on">${esc(oname(oid))}</span><span class="sc ${resOf(g, tid)}">${home ? g[4] : g[5]}:${home ? g[5] : g[4]}${g[7] ? "*" : ""}</span></${inLg ? "a" : "div"}>`; }).join("")}</div>`;
   };
   const fH = formCard(H, h, m.hid), fA = formCard(A, a, m.aid);
   if (fH || fA) out += `<div class="h">Form · alle Wettbewerbe</div>${fH}${fA}<p class="note">* nach Elfmeterschießen</p>`;
@@ -556,7 +556,7 @@ async function vorbericht(m, h, a, colors, teams, matches, done) {
   out += `<div class="h">Saison im Vergleich</div><div class="card tight list">
     ${ph && pa ? kv("Tabellenplatz", `${ph.pos}. (${ph.pts} P.)`, `${pa.pos}. (${pa.pts} P.)`) : ""}
     ${kv("Elo", eh?.elo, ea?.elo)}${kv("Punkte letzte 5", th?.form5?.pts, ta?.form5?.pts)}${kv("Tore letzte 5", th?.form5 && `${th.form5.gf}:${th.form5.ga}`, ta?.form5 && `${ta.form5.gf}:${ta.form5.ga}`)}
-    ${kv("Heim / Auswärts (S-U-N)", th && `${th.home[0]}-${th.home[1]}-${th.home[2]}`, ta && `${ta.away[0]}-${ta.away[1]}-${ta.away[2]}`)}</div>`;
+    ${kv("Heim / Ausw. (S-U-N)", th && `${th.home[0]}-${th.home[1]}-${th.home[2]}`, ta && `${ta.away[0]}-${ta.away[1]}-${ta.away[2]}`)}</div>`;
 
   // Entwicklung der letzten Jahre
   out += seasonsChart(H.f, A.f, h, a, colors);
@@ -646,11 +646,17 @@ function seasonsChart(fh, fa, h, a, colors) {
   };
   const tier2 = maxY > n1 ? `<rect x="0" y="${Y(n1 + 0.5)}" width="${W}" height="${H - bot - Y(n1 + 0.5)}" fill="#ffffff08"/><text x="4" y="${Y(n1 + 0.5) + 11}" font-size="9" fill="#8696a5">2. Liga</text>` : "";
   const labels = years.map((y, i) => (i % 2 === years.length % 2 || years.length <= 7 ? `<text x="${X(i)}" y="${H - 6}" text-anchor="middle" font-size="9" fill="#8696a5">${String(y).slice(2)}/${String(+y + 1).slice(2)}</text>` : "")).join("");
-  const rows = years.slice().reverse().slice(0, 8).map((y) => { const c = (s) => (s ? `${s.pos}.${s.tier === 2 ? ` <span class="tiny dim">${esc(s.lg)}</span>` : ""}<span class="tiny muted"> ${s.pts} P.</span>` : `<span class="dim">–</span>`);
-    return `<div class="kv"><span class="v" style="width:118px;text-align:left">${c(sh[y])}</span><span class="k" style="text-align:center">${String(y).slice(2)}/${String(+y + 1).slice(2)}</span><span class="v" style="width:118px">${c(sa[y])}</span></div>`; }).join("");
+  const LG2 = { "2. Bundesliga": "2. BL", "Championship": "Champ.", "La Liga 2": "LaLiga 2", "Serie B": "Serie B", "Ligue 2": "Ligue 2" };
+  const cell = (x, right) => {
+    if (!x) return `<div class="ss ${right ? "r" : ""}"><span class="dim">–</span></div>`;
+    const gd = x.gf - x.ga;
+    return `<div class="ss ${right ? "r" : ""}"><div class="sp"><b>${x.pos}.</b>${x.tier === 2 ? `<span class="tier">${esc(LG2[x.lg] || x.lg)}</span>` : ""}</div><div class="sd">${x.pts} Punkte · TD ${gd > 0 ? "+" : ""}${gd}</div></div>`;
+  };
+  const rows = years.slice().reverse().slice(0, 8).map((y) => `<div class="srow">${cell(sh[y], false)}<span class="sy">${String(y).slice(2)}/${String(+y + 1).slice(2)}</span>${cell(sa[y], true)}</div>`).join("");
+  const shead = `<div class="srow shead"><div class="ss"><span class="row">${crest(h, "sm")}<b class="ell">${esc(h.short || h.name)}</b></span></div><span class="sy"></span><div class="ss r"><span class="row" style="justify-content:flex-end">${crest(a, "sm")}<b class="ell">${esc(a.short || a.name)}</b></span></div></div>`;
   return `<div class="h">Die letzten Jahre</div><div class="card"><svg viewBox="0 0 ${W} ${H}" class="chart" style="height:auto">${tier2}<line x1="0" x2="${W}" y1="${Y(1)}" y2="${Y(1)}" stroke="#ffffff10"/>${line(sh, colors[0])}${line(sa, colors[1])}${labels}</svg>
     <div class="legend"><span><i style="background:${colors[0]}"></i>${esc(h.short)}</span><span><i style="background:${colors[1]}"></i>${esc(a.short)}</span><span>Abschlussplatz je Saison</span></div></div>
-    <div class="card tight list">${rows}</div>`;
+    <div class="card tight list seasons">${shead}${rows}</div>`;
 }
 
 function eloProb(elo, m) {
