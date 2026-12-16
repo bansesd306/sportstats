@@ -20,8 +20,8 @@ const icon = (p) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" 
 
 const S = {
   lg: localStorage.getItem("lg") || "bl1",
-  md: {}, tblMode: "gesamt", formN: 5, statCat: "g", statCatT: "xg", statP90: false, statMin: 300, statPos: "", statTeam: "", statKind: "spieler",
-  teamTab: "uebersicht", teamStatGroup: "angriff", playerP90: false, cmpWorld: false, tblView: localStorage.getItem("tblView") || "normal", matchTab: "info", picks: [], search: "", progTab: "spieltag",
+  md: {}, tblMode: "gesamt", formN: 5, statCat: "g", statCatT: "xg", statP90: false, statMin: 300, statPos: "", statTeam: "", statKind: "uebersicht",
+  teamTab: "uebersicht", teamStatGroup: "angriff", playerP90: false, cmpWorld: false, cmpPos: true, tblView: localStorage.getItem("tblView") || "normal", matchTab: "info", picks: [], search: "", progTab: "spieltag",
 };
 const cache = {};
 const $ = (s, el = document) => el.querySelector(s);
@@ -42,6 +42,10 @@ async function load(path, fresh = false) {
   } catch { return null; }
 }
 const _merged = new WeakSet();
+// Opta-Werte (FotMob) als eigene Felder am Spieler: [Feld, FotMob-Kürzel, Index (0 = Wert, 1 = Zusatz)]
+const OPTA_FIELDS = [["o_rating", "rating", 0], ["o_drib", "dribbles90", 0], ["o_dribPct", "dribbles90", 1], ["o_bcc", "bcc", 0], ["o_bcm", "bcm", 0], ["o_chances", "chances", 0],
+  ["o_int", "int90", 0], ["o_clear", "clear90", 0], ["o_block", "blocks90", 0], ["o_possWonAtt", "possWonAtt90", 0], ["o_boxT", "boxTouches90", 0], ["o_accPass", "accPass90", 0], ["o_passPct", "accPass90", 1],
+  ["o_long", "longBalls90", 0], ["o_longPct", "longBalls90", 1], ["o_xgot", "xgot", 0], ["o_saves", "saves90", 0]];
 const DFL_KEYS = ["dist", "sprints", "intRuns", "speed", "duelsWon", "duelPct", "aerialWon", "ballActions", "passPct", "crosses"];
 const L = async (f) => {
   const d = await load(`${S.lg}/${f}`);
@@ -51,6 +55,11 @@ const L = async (f) => {
     if (dfl) {
       const add = (p) => { const x = dfl[p.id]; if (!x) return; DFL_KEYS.forEach((k) => { if (x[k] != null) p[k] = x[k]; }); if (x.games != null) p.dflGames = x.games; if (x.img) p.dimg = x.img; };
       if (Array.isArray(d)) d.forEach(add); else Object.values(d).forEach((arr) => (arr || []).forEach(add));
+    }
+    const fm = await load(`${S.lg}/fotmob.json`);
+    if (fm?.players) {
+      const addO = (p) => { const x = fm.players[p.id]; if (!x) return; for (const [k, src, i] of OPTA_FIELDS) if (x[src]?.[i] != null) p[k] = x[src][i]; };
+      if (Array.isArray(d)) d.forEach(addO); else Object.values(d).forEach((arr) => (arr || []).forEach(addO));
     }
   }
   return d;
@@ -459,9 +468,10 @@ async function vTabelle() {
       head = `<th class="l stk">#</th><th class="l stk2">Team</th><th>Sp</th><th>S</th><th>U</th><th>N</th><th>Tore</th><th>Diff</th><th>Pkt</th><th>Pkt/Sp</th><th>Heim</th><th>Ausw.</th><th>xG</th><th>xGA</th><th>xPts</th><th>Elfm.</th><th>Gelb</th><th>Rot</th><th class="l">Form</th>`;
       body = rows.map((r) => { const t = ts?.[r.id] || {}; return `<tr class="tap" data-go="#/${S.lg}/team/${r.id}">${posCell(r).replace('<td class="l">', '<td class="l stk">')}${teamCell(r.t).replace('class="l teamc"', 'class="l teamc stk2"')}<td>${r.p}</td><td>${r.w}</td><td>${r.d}</td><td>${r.l}</td><td>${r.gf}:${r.ga}</td>${diffCell(r)}<td><b>${r.pts}</b></td><td>${f2(r.pts / (r.p || 1))}</td><td>${hp[r.id] ?? "–"}</td><td>${ap[r.id] ?? "–"}</td><td>${t.xg != null ? f1(t.xg) : "–"}</td><td>${t.opp_xg != null ? f1(t.opp_xg) : "–"}</td><td>${t.xpts != null ? f1(t.xpts) : "–"}</td><td>${t.penGoals ?? "–"}</td><td>${r.yc}</td><td>${r.rc}</td><td class="l">${formHtml(fres(r))}</td></tr>`; }).join("");
     } else {
-      cols = [34, null, 26, 52, 34, 30, 88];
-      head = `<th class="l">#</th><th class="l">Team</th><th>Sp</th><th>Tore</th><th>Diff</th><th>Pkt</th><th class="l">Form</th>`;
-      body = rows.map((r) => `<tr class="tap" data-go="#/${S.lg}/team/${r.id}">${posCell(r)}${teamCell(r.t)}<td>${r.p}</td><td>${r.gf}:${r.ga}</td>${diffCell(r)}<td><b>${r.pts}</b></td><td class="l">${formHtml(fres(r))}</td></tr>`).join("");
+      cols = [34, null, 28, 54, 40, 36];
+      head = `<th class="l">#</th><th class="l">Team</th><th>Sp</th><th>Tore</th><th>Diff</th><th>Pkt</th>`;
+      const fullCell = (t) => `<td class="l teamc full"><div class="row">${crest(t, "sm")}<span>${esc(t?.name || t?.short || "")}</span></div></td>`;
+      body = rows.map((r) => `<tr class="tap" data-go="#/${S.lg}/team/${r.id}">${posCell(r)}${fullCell(r.t)}<td>${r.p}</td><td>${r.gf}:${r.ga}</td>${diffCell(r)}<td><b>${r.pts}</b></td></tr>`).join("");
     }
     if (mode === "gesamt") {
       const z = league().zones;
@@ -688,7 +698,7 @@ const P_STATS = {
   torwart: ["Torwart", [["sv", "Paraden"], ["savePct", "Paradenquote", "%"], ["gc", "Gegentore"], ["gPrevented", "Verhinderte Gegentore", 2], ["cs", "Zu-null-Spiele"], ["sotFaced", "Schüsse aufs Tor gegen"], ["xgotFaced", "xG aufs Tor gegen", 2]]],
   einsatz: ["Überblick", [["apps", "Spiele"], ["starts", "Startelf"], ["min", "Minuten"], ["ga", "Tore + Vorlagen"], ["xgxa", "xG + xA", 2], ["minPerG", "Minuten pro Tor"]]],
 };
-const NO_P90 = new Set(["min", "apps", "starts", "sotPct", "conv", "savePct", "xgPerShot", "minPerG", "speed", "duelPct", "passPct"]);
+const NO_P90 = new Set([...OPTA_FIELDS.map((x) => x[0]), "min", "apps", "starts", "sotPct", "conv", "savePct", "xgPerShot", "minPerG", "speed", "duelPct", "passPct"]);
 function penrich(p) {
   const r = { ...p };
   r.gmxg = (p.g || 0) - (p.xg || 0); r.ga = (p.g || 0) + (p.a || 0); r.xgxa = (p.xg || 0) + (p.xa || 0);
@@ -740,7 +750,7 @@ async function vSpieler(id) {
     const all = await Promise.all(LEAGUES.map((l) => load(`${l.id}/players.json`)));
     poolSrc = all.flatMap((arr) => arr || []);
   }
-  const pool = poolSrc.map(penrich).filter((x) => x.min >= 450 && x.pg === p.pg);
+  const pool = poolSrc.map(penrich).filter((x) => x.min >= 450 && (!S.cmpPos || x.pg === p.pg));
   const isGK = p.pg === "G";
   const hero = `<div class="hero" style="--c1:${t.color || "#1d2a36"}66;--c2:${t.alt || "#1d2a36"}22"><div class="row" style="gap:14px">${photo(p, "xl")}<div class="grow">
       <div style="font-size:20px;font-weight:800;line-height:1.2">${esc(p.name)}</div>
@@ -748,12 +758,13 @@ async function vSpieler(id) {
       <div class="small muted" style="margin-top:4px">${esc(POSNAME_DE[bio?.posName] || bio?.posName || POS_DE[p.pg] || "")}${p.no ? ` · #${esc(p.no)}` : ""}</div></div></div>
     <div class="kpis four" style="margin:14px 0 0">${[["Alter", p.age ?? "–"], ["Größe", p.height ? p.height + " cm" : "–"], ["Fuß", { right: "rechts", left: "links", both: "beidf." }[p.foot] || "–"], ["Marktwert", p.mv ? mvFmt(p.mv).replace(" €", "") : "–"]]
       .map(([l, v]) => `<div class="kpi" style="background:#0b0f1488"><b style="font-size:15px">${v}</b><span>${l}</span></div>`).join("")}</div>
-    ${p.dist != null ? `<div class="kpis four" style="margin:8px 0 0">${[["km / Spiel", p.dflGames ? f1(p.dist / p.dflGames) : "–"], ["Top-Speed", p.speed != null ? f1(p.speed) : "–"], ["Sprints", p.sprints ?? "–"], ["Zweikämpfe", p.duelPct != null ? Math.round(p.duelPct) + "%" : p.duelsWon ?? "–"]]
+    ${p.dist != null ? `<div class="kpis four" style="margin:8px 0 0">${[["km pro 90", p.min ? f1((p.dist / p.min) * 90) : "–"], ["Top-Speed", p.speed != null ? f1(p.speed) : "–"], ["Sprints", p.sprints ?? "–"], ["Zweikämpfe", p.duelPct != null ? Math.round(p.duelPct) + "%" : p.duelsWon ?? "–"]]
       .map(([l, v]) => `<div class="kpi" style="background:#0b0f1488"><b style="font-size:15px">${v}</b><span>${l}</span></div>`).join("")}</div>` : ""}
     <div class="small muted" style="margin-top:10px">${bio?.flag ? `<img class="flag" src="${esc(bio.flag)}" alt=""> ` : ""}${esc(p.nat || "")}${p.contract ? ` · Vertrag bis ${dt(p.contract, { month: "2-digit", year: "numeric" })}` : ""}${p.injury ? ` · <span class="neg">${esc(p.injury)}</span>` : ""}</div></div>`;
   const tog = `<div class="row" style="justify-content:space-between;margin:4px 0 0"><span class="small muted">Saison: ${p.apps || 0} Spiele · ${int(p.min)} Minuten</span>
     <div class="toggle">${[[false, "Gesamt"], [true, "Pro 90"]].map(([v, l]) => `<button class="${S.playerP90 === v ? "on" : ""}" data-pp90="${v}">${l}</button>`).join("")}</div></div>
-    <div class="seg" style="margin-top:12px">${[[false, `Vergleich: ${esc(league().name)}`], [true, "Vergleich: Top-5-Ligen"]].map(([v, l]) => `<button class="${S.cmpWorld === v ? "on" : ""}" data-cmpw="${v}">${l}</button>`).join("")}</div>`;
+    <div class="seg" style="margin-top:12px">${[[false, `Vergleich: ${esc(league().name)}`], [true, "Vergleich: Top-5-Ligen"]].map(([v, l]) => `<button class="${S.cmpWorld === v ? "on" : ""}" data-cmpw="${v}">${l}</button>`).join("")}</div>
+    <div class="seg">${[[true, `Nur ${POS_DE[p.pg] ? POS_DE[p.pg] + "-Spieler" : "gleiche Position"}`], [false, "Alle Positionen"]].map(([v, l]) => `<button class="${S.cmpPos === v ? "on" : ""}" data-cmppos="${v}">${l}</button>`).join("")}</div>`;
   const hasDfl = p.dist != null && !S.cmpWorld;
   const dflG = hasDfl ? ["zweikampf", "physis"] : [];
   const groups = isGK ? ["torwart", "kreativ", ...dflG, "disziplin", "einsatz"] : ["angriff", "kreativ", ...dflG, "disziplin", "einsatz"];
@@ -783,7 +794,7 @@ async function vSpieler(id) {
     const pizza = g !== "einsatz" && withPc.length >= 3 ? `<div class="pizza">${pizzaSvg(withPc.map((x) => ({ l: SHORT_L[x.k] || x.l, pc: x.pc })))}</div>` : "";
     return `<div class="h">${title}</div><div class="card tight">${pizza}<div class="list">${items.map((x) => `<div class="kv"><span class="k">${x.l}</span><span class="v">${x.disp}</span><span class="pct">${x.pc != null ? `<span class="pchip" style="background:${pcColor(x.pc)}">${x.pc}</span>` : ""}</span></div>`).join("")}</div></div>`;
   }).join("");
-  const pcNote = `<div class="card small" style="line-height:1.5"><b>So liest du die Kreise:</b> Jedes Stück ist ein Wert. Je weiter es nach außen geht und je grüner es ist, desto besser ist der Spieler darin im Vergleich zu allen Spielern ${S.cmpWorld ? "der Top-5-Ligen" : "der Liga"} ${POS_DE[p.pg] ? `auf derselben Position (${POS_DE[p.pg]})` : ""} mit mindestens 450 Minuten. Die Zahl heißt: besser als so viel Prozent dieser Spieler (pro 90 Minuten gerechnet). 50 ist Durchschnitt, 90 heißt Top 10 %.</div>`;
+  const pcNote = `<div class="card small" style="line-height:1.5"><b>So liest du die Kreise:</b> Jedes Stück ist ein Wert. Je weiter es nach außen geht und je grüner es ist, desto besser ist der Spieler darin im Vergleich zu allen Spielern ${S.cmpWorld ? "der Top-5-Ligen" : "der Liga"} ${S.cmpPos && POS_DE[p.pg] ? `auf derselben Position (${POS_DE[p.pg]})` : "aller Positionen"} mit mindestens 450 Minuten. Die Zahl heißt: besser als so viel Prozent dieser Spieler (pro 90 Minuten gerechnet). 50 ist Durchschnitt, 90 heißt Top 10 %.</div>`;
   const lg = logs?.[id];
   let shotHtml = "", logHtml = "";
   if (lg?.shots?.length) shotHtml = `<div class="h">Schusskarte (${lg.shots.length} Schüsse)</div><div class="card">${pitchSvg(lg.shots, [], {})}
@@ -848,14 +859,57 @@ const LEADER_CATS = [
   ["g", "Tore"], ["a", "Vorlagen"], ["ga", "Tore + Vorlagen"], ["xg", "xG"], ["npxg", "xG ohne Elfmeter"], ["xa", "xA"], ["xgxa", "xG + xA"], ["gmxg", "Tore minus xG"],
   ["sh", "Schüsse"], ["sot", "Schüsse aufs Tor"], ["kp", "Schussvorlagen"], ["boxSh", "Schüsse im Strafraum"], ["headG", "Kopfballtore"], ["fs", "Gefoult worden"], ["fc", "Fouls"], ["yc", "Gelbe Karten"], ["rc", "Rote Karten"], ["off", "Abseits"],
   ["dist", "Laufdistanz (km)"], ["sprints", "Sprints"], ["intRuns", "Intensive Läufe"], ["speed", "Top-Speed (km/h)"], ["duelsWon", "Gewonnene Zweikämpfe"], ["duelPct", "Zweikampfquote"], ["aerialWon", "Gewonnene Kopfballduelle"], ["ballActions", "Ballaktionen"], ["passPct", "Passquote"],
+  ["o_rating", "FotMob-Bewertung (Opta)"], ["o_drib", "Erfolgreiche Dribblings pro 90 (Opta)"], ["o_dribPct", "Dribbling-Erfolgsquote (Opta)"], ["o_chances", "Kreierte Chancen (Opta)"], ["o_bcc", "Großchancen kreiert (Opta)"],
+  ["o_bcm", "Großchancen vergeben (Opta)"], ["o_boxT", "Ballkontakte im Strafraum pro 90 (Opta)"], ["o_accPass", "Angekommene Pässe pro 90 (Opta)"], ["o_passPct", "Passquote (Opta)"], ["o_longPct", "Quote lange Bälle (Opta)"],
+  ["o_int", "Abgefangene Bälle pro 90 (Opta)"], ["o_clear", "Klärungen pro 90 (Opta)"], ["o_block", "Geblockte Schüsse pro 90 (Opta)"], ["o_possWonAtt", "Ballgewinne im letzten Drittel pro 90 (Opta)"],
   ["sv", "Paraden (Torwart)"], ["gPrevented", "Verhinderte Gegentore (Torwart)"], ["cs", "Zu-null-Spiele (Torwart)"], ["savePct", "Paradenquote (Torwart)"], ["min", "Minuten"],
 ];
 const TEAM_CATS = [["xg", "xG"], ["opp_xg", "xG gegen", true], ["xpts", "xPts"], ["gf", "Tore"], ["ga", "Gegentore", true], ["possessionPct", "Ballbesitz"], ["passPct", "Passquote"], ["totalShots", "Schüsse"], ["shotsOnTarget", "Schüsse aufs Tor"],
   ["opp_totalShots", "Schüsse gegen", true], ["wonCorners", "Ecken"], ["totalTackles", "Tacklings"], ["interceptions", "Abgefangene Bälle"], ["totalClearance", "Klärungen"], ["saves", "Paraden"], ["foulsCommitted", "Fouls"], ["yellowCards", "Gelbe Karten"], ["redCards", "Rote Karten"], ["offsides", "Abseits"]];
 
+const PCT_CATS = new Set(["savePct", "duelPct", "passPct", "o_dribPct", "o_passPct", "o_longPct"]);
+const catFmt = (k, v, dec) => (v == null ? "–" : PCT_CATS.has(k) ? Math.round(v) + "%" : k === "o_rating" ? f2(v) : dec ? f2(v) : ["dist", "speed"].includes(k) || (k.startsWith("o_") && !Number.isInteger(v)) ? f1(v) : int(v));
+// Übersicht: alle Werte nacheinander mit den Top 5
+const OVERVIEW = [
+  ["Tore & Abschluss", ["g", "xg", "npxg", "sh", "sot", "o_boxT", "o_bcm"]],
+  ["Vorlagen & Kreativität", ["a", "ga", "xa", "kp", "o_chances", "o_bcc"]],
+  ["Dribblings & Passspiel", ["o_drib", "o_dribPct", "o_accPass", "o_passPct", "o_longPct"]],
+  ["Laufen & Zweikämpfe (DFL)", ["dist", "sprints", "speed", "duelsWon", "aerialWon"]],
+  ["Defensive", ["o_int", "o_possWonAtt", "o_clear", "o_block"]],
+  ["Torhüter", ["sv", "cs", "gPrevented", "savePct"]],
+  ["Bewertung & Disziplin", ["o_rating", "fs", "fc", "yc", "rc"]],
+];
+async function statsOverview(teams) {
+  const players = ((await L("players.json")) || []).map(penrich);
+  const label = Object.fromEntries(LEADER_CATS);
+  const RATE = new Set(["o_dribPct", "o_passPct", "o_longPct", "savePct", "duelPct", "o_rating"]);
+  const block = (k) => {
+    if (!label[k]) return "";
+    const gk = label[k].includes("(Torwart)") || ["sv", "cs", "gPrevented"].includes(k);
+    const minMin = RATE.has(k) || k.startsWith("o_") ? 450 : 0;
+    const top = players.filter((p) => p.min >= minMin && (!gk || p.pg === "G") && pval(p, k, false) != null && (k !== "gPrevented" || p.pg === "G"))
+      .sort((a, b) => pval(b, k, false) - pval(a, k, false)).slice(0, 5);
+    if (!top.length || !pval(top[0], k, false)) return "";
+    const dec = ["xg", "npxg", "xa", "gPrevented"].includes(k);
+    return `<div class="card ov"><div class="ovh"><b>${esc(label[k].replace(" (Torwart)", "").replace(" (Opta)", ""))}</b>${k.startsWith("o_") ? `<span class="tag">Opta</span>` : ""}<button class="ovall" data-statjump="${k}">Alle →</button></div>
+      ${top.map((p, i) => `<a class="ovr tap" href="#/${S.lg}/spieler/${p.id}"><span class="dim small" style="width:16px">${i + 1}</span>${photo(p)}<span class="grow" style="min-width:0"><div class="ell" style="font-weight:${i ? 600 : 800}">${esc(p.name)}</div><div class="row tiny muted" style="gap:5px">${crest(teams[p.tid], "sm")}<span class="ell">${esc(teams[p.tid]?.short || "")}</span></div></span><b class="num ${i ? "" : "pos"}" style="font-size:${i ? 16 : 19}px">${catFmt(k, pval(p, k, false), dec)}</b></a>`).join("")}</div>`;
+  };
+  const ts = await L("teamstats.json");
+  const tblock = (k, l, lower) => {
+    if (!ts) return "";
+    const avg = AVG_KEYS.has(k);
+    const rows = Object.entries(ts).map(([tid, t]) => { const d = teamDerived(t); return { tid, v: avg ? d[k] : d[k] || 0 }; }).filter((r) => r.v != null).sort((a, b) => (lower ? a.v - b.v : b.v - a.v)).slice(0, 3);
+    return `<div class="card ov"><div class="ovh"><b>${esc(l)}</b><button class="ovall" data-statjumpt="${k}">Alle →</button></div>${rows.map((r, i) => `<a class="ovr tap" href="#/${S.lg}/team/${r.tid}"><span class="dim small" style="width:16px">${i + 1}</span>${crest(teams[r.tid])}<span class="grow ell" style="font-weight:${i ? 600 : 800}">${esc(teams[r.tid]?.short || "")}</span><b class="num ${i ? "" : "pos"}">${avg ? Math.round(r.v) + "%" : Number.isInteger(r.v) ? r.v : f1(r.v)}</b></a>`).join("")}</div>`;
+  };
+  return `<p class="note" style="margin-top:0">Wische in jeder Reihe zur Seite für weitere Werte.</p>` + OVERVIEW.map(([title, keys]) => { const h = keys.map(block).join(""); return h ? `<div class="h">${title}</div><div class="ovrow">${h}</div>` : ""; }).join("") +
+    `<div class="h">Teams</div><div class="ovrow">` + [["xg", "xG"], ["opp_xg", "Wenigste xG gegen", true], ["possessionPct", "Ballbesitz"], ["passPct", "Passquote"], ["totalShots", "Schüsse"], ["totalTackles", "Tacklings"]].map(([k, l, lo]) => tblock(k, l, lo)).join("") + `</div>` +
+    `<p class="note">Tippe auf „Alle →“ für die komplette Rangliste mit Filtern. Quoten und Opta-Werte erst ab 450 Minuten.</p>`;
+}
+
 async function vStats() {
-  const seg = `<div class="seg">${[["spieler", "Spieler"], ["teams", "Teams"]].map(([k, l]) => `<button class="${S.statKind === k ? "on" : ""}" data-skind="${k}">${l}</button>`).join("")}</div>`;
+  const seg = `<div class="seg">${[["uebersicht", "Übersicht"], ["spieler", "Spieler"], ["teams", "Teams"]].map(([k, l]) => `<button class="${S.statKind === k ? "on" : ""}" data-skind="${k}">${l}</button>`).join("")}</div>`;
   const { teams } = await base();
+  if (S.statKind === "uebersicht") return seg + (await statsOverview(teams));
   if (S.statKind === "teams") {
     const ts = await L("teamstats.json");
     if (!ts) return seg + `<div class="empty">Noch keine Teamstatistiken.</div>`;
@@ -888,7 +942,7 @@ async function vStats() {
       const v = pval(p, cat[0], S.statP90);
       return `<div class="li"><span class="dim small" style="width:22px">${i + 1}</span><a class="row grow tap" href="#/${S.lg}/spieler/${p.id}" style="gap:10px;min-width:0">${photo(p)}<span class="grow"><div class="ell" style="font-weight:600;font-size:14px">${esc(p.name)}</div>
         <div class="row tiny muted" style="gap:5px">${crest(teams[p.tid], "sm")}<span class="ell">${esc(teams[p.tid]?.short || "")} · ${int(p.min)}′</span></div><div class="pbar" style="margin-top:5px"><i style="width:${(Math.abs(v || 0) / max) * 100}%;background:var(--accent)"></i></div></span></a>
-        <span class="lv">${CAT_ICON[cat[0]] || ""}<b class="num">${["savePct", "duelPct", "passPct"].includes(cat[0]) ? Math.round(v) + "%" : dec ? f2(v) : ["dist", "speed"].includes(cat[0]) ? f1(v) : int(v)}</b></span><span class="pick ${S.picks.includes(p.id) ? "on" : ""}" data-pick="${p.id}" title="Zum Vergleich auswählen">${S.picks.includes(p.id) ? "✓" : "VS"}</span></div>`;
+        <span class="lv">${CAT_ICON[cat[0]] || ""}<b class="num">${catFmt(cat[0], v, dec)}</b></span><span class="pick ${S.picks.includes(p.id) ? "on" : ""}" data-pick="${p.id}" title="Zum Vergleich auswählen">${S.picks.includes(p.id) ? "✓" : "VS"}</span></div>`;
     }).join("")}</div>
     <p class="note">Tippe auf einen Spieler für seine Seite. Mit „VS“ wählst du zwei Spieler für einen direkten Vergleich.</p>
     ${S.picks.length === 2 ? `<button class="fab" data-go="#/${S.lg}/vergleich">Vergleichen</button>` : ""}`;
@@ -969,7 +1023,7 @@ async function vMehr() {
   return facts + lex + `<div class="h">Datenstand</div><div class="card tight list">${src || `<div class="kv muted">Noch keine Daten</div>`}</div>
     <div class="h">Woher die Daten kommen</div><div class="card small" style="line-height:1.6">Spiele, Aufstellungen, Spielstatistiken, Kader und Schüsse: ESPN.<br>Bundesliga-Laufdaten, offizielles xG und Formationen: bundesliga.com.<br>Schlagzeilen: RSS-Feeds von kicker, Sportschau, 11FREUNDE, BBC und ESPN.<br>xG, xA, xPts: eigenes Modell, trainiert auf 6.400 Schüssen aus StatsBomb Open Data.<br>Marktwerte und Fotos: Transfermarkt-Datensatz von dcaribou (Stand Juni 2026).<br>Elo, Prognosen, Serien: eigene Berechnung.</div>
     <div class="h">Daten holen (FotMob, Sofascore)</div><a class="card tap" style="display:block" href="upload.html"><b style="color:var(--accent)">GitHub-Schlüssel für den Knopf eintragen →</b><div class="small muted" style="margin-top:4px">Einmalig, damit der Knopf die Daten selbst speichern kann.</div></a><a class="card tap" style="display:block" href="import.html"><b style="color:var(--accent)">Daten holen →</b><div class="small muted" style="margin-top:4px">Lesezeichen, mit dem du Statistikseiten selbst an Statz übergibst.</div></a>
-    <div class="h">Version</div><div class="card small">App-Stand 16.12. 13:56 UTC</div>
+    <div class="h">Version</div><div class="card small">App-Stand 16.12. 16:30 UTC</div>
     <div class="h">Als App installieren</div><div class="card small" style="line-height:1.6">iPhone: in Safari auf Teilen tippen, dann „Zum Home-Bildschirm“.<br>Android: in Chrome im Menü „App installieren“.</div>`;
 }
 
@@ -1092,7 +1146,7 @@ addEventListener("scroll", hideTip, { passive: true });
 
 /* ================================================================ Events */
 document.addEventListener("click", (e) => {
-  const t = e.target.closest("[data-newsteam],[data-go],[data-lg],[data-md],[data-tbl],[data-formn],[data-ttab],[data-tgrp],[data-mtab],[data-pp90],[data-cmpw],[data-tview],[data-sp90],[data-skind],[data-ptab],[data-pick],[data-pickplayer],[data-clearpicks],[data-back]");
+  const t = e.target.closest("[data-cmppos],[data-statjump],[data-statjumpt],[data-newsteam],[data-go],[data-lg],[data-md],[data-tbl],[data-formn],[data-ttab],[data-tgrp],[data-mtab],[data-pp90],[data-cmpw],[data-tview],[data-sp90],[data-skind],[data-ptab],[data-pick],[data-pickplayer],[data-clearpicks],[data-back]");
   if (!t) return;
   const d = t.dataset;
   if (d.pick) { e.preventDefault(); e.stopPropagation(); const i = S.picks.indexOf(d.pick); if (i >= 0) S.picks.splice(i, 1); else S.picks = [...S.picks.slice(-1), d.pick]; return render(); }
@@ -1105,10 +1159,13 @@ document.addEventListener("click", (e) => {
   else if (d.formn) S.formN = +d.formn;
   else if (d.ttab) S.teamTab = d.ttab;
   else if (d.newsteam !== undefined) S.newsTeam = d.newsteam;
+  else if (d.statjump) { S.statKind = "spieler"; S.statCat = d.statjump; S.statPos = ""; S.statTeam = ""; scrollTo(0, 0); }
+  else if (d.statjumpt) { S.statKind = "teams"; S.statCatT = d.statjumpt; scrollTo(0, 0); }
   else if (d.tgrp) S.teamStatGroup = d.tgrp;
   else if (d.mtab) S.matchTab = d.mtab;
   else if (d.pp90) S.playerP90 = d.pp90 === "true";
   else if (d.cmpw) S.cmpWorld = d.cmpw === "true";
+  else if (d.cmppos) S.cmpPos = d.cmppos === "true";
   else if (d.tview) { S.tblView = d.tview; localStorage.setItem("tblView", d.tview); }
   else if (d.sp90) S.statP90 = d.sp90 === "true";
   else if (d.skind) S.statKind = d.skind;

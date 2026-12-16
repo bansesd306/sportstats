@@ -329,3 +329,20 @@ body { font-size: 16px; }
 .dtop2 .ell { font-size: 13.5px; color: var(--muted); max-width: 100%; }
 .getdata { margin-left: auto; display: flex; align-items: center; gap: 6px; background: #36e2a01f; color: var(--accent); border: 1px solid #36e2a055; border-radius: 999px; padding: 7px 13px; font-weight: 700; font-size: 14px; text-decoration: none; }
 .getdata svg { width: 17px; height: 17px; }
+/* Normale Tabelle: voller Vereinsname, darf umbrechen */
+.tbl td.teamc.full span { white-space: normal; line-height: 1.2; overflow: visible; text-overflow: clip; }
+/* Spielerfotos: überall rund, dünner grüner Rand */
+.photo, .photo.xl, .photo.cut { width: 44px; height: 44px; border-radius: 50%; object-fit: cover; object-position: 50% 12%; background: var(--card2); border: 1.5px solid #36e2a066; box-shadow: 0 0 0 2px #0b0f14; }
+.photo.xl { width: 96px; height: 96px; font-size: 30px; border: 2px solid #36e2a0aa; }
+.photo.cut { object-fit: cover; object-position: 50% 8%; background: var(--card2); }
+/* Statistik-Übersicht */
+.card.ov { padding: 10px 14px 6px; }
+.ovh { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; font-size: 15px; }
+.ovh .tag { font-size: 10.5px; font-weight: 700; color: var(--accent); border: 1px solid #36e2a055; border-radius: 6px; padding: 1px 5px; }
+.ovall { margin-left: auto; background: none; border: 0; color: var(--accent); font-weight: 700; font-size: 14px; padding: 4px 0; }
+.ovr { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); text-decoration: none; color: inherit; }
+.ovr .photo { width: 36px; height: 36px; }
+.ovr .crest:not(.sm) { width: 30px; height: 30px; }
+.ovrow { display: flex; gap: 10px; overflow-x: auto; scroll-snap-type: x mandatory; margin: 0; padding: 0 0 4px; scroll-padding: 0; scrollbar-width: none; }
+.ovrow::-webkit-scrollbar { display: none; }
+.ovrow > .card.ov { flex: 0 0 84%; scroll-snap-align: start; margin: 0; }
