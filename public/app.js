@@ -21,7 +21,7 @@ const icon = (p) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" 
 const S = {
   lg: localStorage.getItem("lg") || "bl1",
   md: {}, tblMode: "gesamt", formN: 5, statCat: "g", statCatT: "xg", statP90: false, statMin: 300, statPos: "", statTeam: "", statKind: "uebersicht",
-  teamTab: "uebersicht", teamStatGroup: "angriff", playerP90: false, cmpWorld: false, cmpPos: true, tblView: localStorage.getItem("tblView") === "erweitert" ? "erweitert" : "normal", matchTab: "info", picks: [], search: "", progTab: "spieltag",
+  teamTab: "uebersicht", teamStatGroup: "angriff", playerP90: false, cmpWorld: false, cmpPos: "role", tblView: localStorage.getItem("tblView") === "erweitert" ? "erweitert" : "normal", matchTab: "info", picks: [], search: "", progTab: "spieltag",
 };
 const cache = {};
 const $ = (s, el = document) => el.querySelector(s);
@@ -66,7 +66,7 @@ const _merged = new WeakSet();
 // Opta-Werte (FotMob) als eigene Felder am Spieler: [Feld, FotMob-Kürzel, Index (0 = Wert, 1 = Zusatz)]
 const OPTA_FIELDS = [["o_rating", "rating", 0], ["o_drib", "dribbles90", 0], ["o_dribPct", "dribbles90", 1], ["o_bcc", "bcc", 0], ["o_bcm", "bcm", 0], ["o_chances", "chances", 0],
   ["o_int", "int90", 0], ["o_clear", "clear90", 0], ["o_block", "blocks90", 0], ["o_possWonAtt", "possWonAtt90", 0], ["o_boxT", "boxTouches90", 0], ["o_accPass", "accPass90", 0], ["o_passPct", "accPass90", 1],
-  ["o_long", "longBalls90", 0], ["o_longPct", "longBalls90", 1], ["o_xgot", "xgot", 0], ["o_saves", "saves90", 0]];
+  ["o_long", "longBalls90", 0], ["o_longPct", "longBalls90", 1], ["o_xgot", "xgot", 0], ["o_saves", "saves90", 0], ["o_penWon", "penWon", 0], ["o_penConc", "penConc", 0]];
 const DFL_KEYS = ["dist", "sprints", "intRuns", "speed", "duelsWon", "duelPct", "aerialWon", "ballActions", "passPct", "crosses"];
 const L = (f) => LL(S.lg, f);
 const LL = async (lg, f) => {
@@ -88,6 +88,12 @@ const LL = async (lg, f) => {
     if (fm?.players) {
       const addO = (p) => { const x = fm.players[p.id]; if (!x) return; for (const [k, src, i] of OPTA_FIELDS) if (x[src]?.[i] != null) p[k] = x[src][i]; };
       if (Array.isArray(d)) d.forEach(addO); else Object.values(d).forEach((arr) => (arr || []).forEach(addO));
+    }
+    // Spielerrollen (roles.json, aus den Aufstellungen abgeleitet)
+    const roles = await load(`${lg}/roles.json`);
+    if (roles) {
+      const addR = (p) => { const x = roles[p.id]; if (x) { p.role = x.r; if (x.alt) p.role2 = x.alt; } };
+      if (Array.isArray(d)) d.forEach(addR); else Object.values(d).forEach((arr) => (arr || []).forEach(addR));
     }
     // StatsHub (tägliche Bestenlisten): Tacklings überall, Zweikämpfe/Kopfballduelle dort, wo keine DFL-Werte da sind
     const sh = await load(`${lg}/statshub.json`);
@@ -133,6 +139,8 @@ function txtOn(c) {
 }
 const go = (h) => { location.hash = h; };
 const POS_DE = { G: "Torwart", D: "Abwehr", M: "Mittelfeld", F: "Sturm" };
+const ROLE_DE = { TW: "Torwart", IV: "Innenverteidiger", AV: "Außenverteidiger", DM: "Defensives Mittelfeld", ZM: "Zentrales Mittelfeld", OM: "Offensives Mittelfeld", FL: "Flügelspieler", ST: "Stürmer" };
+const ROLE_PL = { TW: "Torhüter", IV: "Innenverteidiger", AV: "Außenverteidiger", DM: "defensive Mittelfeldspieler", ZM: "zentrale Mittelfeldspieler", OM: "offensive Mittelfeldspieler", FL: "Flügelspieler", ST: "Stürmer" };
 const POSNAME_DE = { Goalkeeper: "Torwart", Defender: "Verteidiger", Midfielder: "Mittelfeldspieler", Forward: "Stürmer" };
 const posGroup = (p) => (p === "G" || p === "GK" ? "G" : /^(D|CD|LB|RB|CB|LWB|RWB)/.test(p || "") ? "D" : /^(F|CF|ST|LW|RW|S)/.test(p || "") ? "F" : p ? "M" : "?");
 
@@ -993,6 +1001,25 @@ const P_STATS = {
   torwart: ["Torwart", [["sv", "Paraden"], ["savePct", "Paradenquote", "%"], ["gc", "Gegentore"], ["gPrevented", "Verhinderte Gegentore", 2], ["cs", "Zu-null-Spiele"], ["sotFaced", "Schüsse aufs Tor gegen"], ["xgotFaced", "xG aufs Tor gegen", 2]]],
   einsatz: ["Überblick", [["apps", "Spiele"], ["starts", "Startelf"], ["min", "Minuten"], ["ga", "Tore + Vorlagen"], ["xgxa", "xG + xA", 2], ["minPerG", "Minuten pro Tor"]]],
 };
+// Anzeige-Gliederung der Spielerwerte. ["e", Schlüssel, (Opta-Schlüssel, der diesen Wert ersetzt)] = eigener/DFL-Wert, ["o", Opta-Schlüssel, Index] = Opta über FotMob
+const PG_FIELD = [
+  ["abschluss", "Torabschluss", [["e", "g"], ["e", "xg"], ["e", "npxg"], ["e", "gmxg"], ["e", "sh"], ["e", "sot"], ["e", "sotPct"], ["e", "conv"], ["e", "boxSh"], ["e", "xgPerShot"], ["e", "headSh"], ["e", "headG"], ["e", "penG"], ["o", "boxTouches90", 0], ["o", "xgot", 0], ["o", "bcm", 0], ["o", "penWon", 0]]],
+  ["chancen", "Chancenkreierung", [["e", "xa"], ["e", "kp"], ["o", "chances", 0], ["o", "bcc", 0]]],
+  ["passen", "Passspiel & Vorlagen", [["e", "a"], ["o", "accPass90", 0], ["o", "accPass90", 1], ["e", "passPct", "accPass90"], ["o", "longBalls90", 0], ["o", "longBalls90", 1], ["e", "crosses"], ["e", "ballActions"]]],
+  ["ball", "Dribbling & Ballführung", [["o", "dribbles90", 0], ["o", "dribbles90", 1]]],
+  ["defensiv", "Defensive & Zweikämpfe", [["e", "duelsWon"], ["e", "duelPct"], ["e", "aerialWon"], ["e", "s_tackles"], ["o", "int90", 0], ["o", "clear90", 0], ["o", "blocks90", 0], ["o", "possWonAtt90", 0]]],
+  ["physis", "Laufen & Tempo", [["e", "dist"], ["e", "intRuns"], ["e", "sprints"], ["e", "speed"]]],
+  ["disziplin", "Fouls & Karten", [["e", "fs"], ["e", "fc"], ["e", "yc"], ["e", "rc"], ["e", "off"], ["o", "penConc", 0]]],
+  ["einsatz", "Überblick", [["o", "rating", 0], ["e", "apps"], ["e", "starts"], ["e", "min"], ["e", "ga"], ["e", "xgxa"], ["e", "minPerG"]]],
+];
+const O_SHORT = { boxTouches900: "Strafraum-kontakte", bcm0: "Groß-chancen vergeben", bcc0: "Groß-chancen kreiert", chances0: "Chancen-kreiert", accPass900: "Pässe", accPass901: "Pass-quote", longBalls900: "lange-Bälle", longBalls901: "Quote lange-Bälle",
+  dribbles900: "Dribblings", dribbles901: "Dribbling-quote", int900: "Abgefangen", clear900: "Klärungen", blocks900: "Blocks", possWonAtt900: "Ball-gewinne vorne", xgot0: "xGOT", penWon0: "Elfmeter geholt", penConc0: "Elfmeter verursacht", rating0: "Bewertung" };
+const PG_GK = [
+  ["torwart", "Torwart", [["e", "sv"], ["e", "savePct"], ["e", "gc"], ["e", "gPrevented"], ["e", "cs"], ["e", "sotFaced"], ["e", "xgotFaced"]]],
+  ["passen", "Passspiel", [["o", "accPass90", 0], ["o", "accPass90", 1], ["e", "passPct", "accPass90"], ["o", "longBalls90", 0], ["o", "longBalls90", 1]]],
+  ["disziplin", "Fouls & Karten", [["e", "fc"], ["e", "yc"], ["e", "rc"], ["o", "penConc", 0]]],
+  ["einsatz", "Überblick", [["o", "rating", 0], ["e", "apps"], ["e", "starts"], ["e", "min"]]],
+];
 const NO_P90 = new Set([...OPTA_FIELDS.map((x) => x[0]), "min", "apps", "starts", "sotPct", "conv", "savePct", "xgPerShot", "minPerG", "speed", "duelPct", "passPct"]);
 function penrich(p) {
   const r = { ...p };
@@ -1044,15 +1071,16 @@ async function vSpieler(id) {
   setTitle(esc(p.name));
   let poolSrc = players || [];
   if (S.cmpWorld) {
-    const all = await Promise.all(LEAGUES.map((l) => load(`${l.id}/players.json`)));
+    const all = await Promise.all(LEAGUES.map((l) => LL(l.id, "players.json")));
     poolSrc = all.flatMap((arr) => arr || []);
   }
-  const pool = poolSrc.map(penrich).filter((x) => x.min >= 450 && (!S.cmpPos || x.pg === p.pg));
+  const byRole = S.cmpPos === "role" && !!p.role;
+  const pool = poolSrc.map(penrich).filter((x) => x.min >= 450 && (S.cmpPos === "all" || (byRole ? x.role === p.role : x.pg === p.pg)));
   const isGK = p.pg === "G";
   const hero = `<div class="hero" style="--c1:${t.color || "#1d2a36"}66;--c2:${t.alt || "#1d2a36"}22"><div class="row" style="gap:14px">${photo(p, "xl")}<div class="grow">
       <div style="font-size:20px;font-weight:800;line-height:1.2">${esc(p.name)}</div>
       <a class="row small" style="margin-top:5px;gap:6px" href="#/${S.lg}/team/${teamId}">${crest(t, "sm")}<span>${esc(t.name || "")}</span></a>
-      <div class="small muted" style="margin-top:4px">${esc(POSNAME_DE[bio?.posName] || bio?.posName || POS_DE[p.pg] || "")}${p.no ? ` · #${esc(p.no)}` : ""}</div></div></div>
+      <div class="small muted" style="margin-top:4px">${esc(ROLE_DE[p.role] || POSNAME_DE[bio?.posName] || bio?.posName || POS_DE[p.pg] || "")}${p.role2 ? ` / ${esc(ROLE_DE[p.role2])}` : ""}${p.no ? ` · #${esc(p.no)}` : ""}</div></div></div>
     <div class="kpis four" style="margin:14px 0 0">${[["Alter", p.age ?? "–", "age"], ["Größe", p.height ? p.height + " cm" : "–", "height"], ["Fuß", { right: "rechts", left: "links", both: "beidf." }[p.foot] || "–"], ["Marktwert", p.mv ? mvFmt(p.mv).replace(" €", "") : "–", "mv"]]
       .map(([l, v, k]) => `<div class="kpi${k ? " tap" : ""}"${k ? rkAttr("p", k, id) : ""} style="background:#0b0f1488"><b style="font-size:15px">${v}</b><span>${l}</span></div>`).join("")}</div>
     ${p.dist != null ? `<div class="kpis four" style="margin:8px 0 0">${[["km pro 90", p.min ? f1((p.dist / p.min) * 90) : "–", rkAttr("p", "dist", id, "90")], ["Top-Speed", p.speed != null ? f1(p.speed) : "–", rkAttr("p", "speed", id)], ["Sprints", p.sprints ?? "–", rkAttr("p", "sprints", id)], ["Zweikämpfe", p.duelPct != null ? Math.round(p.duelPct) + "%" : p.duelsWon ?? "–", rkAttr("p", p.duelPct != null ? "duelPct" : "duelsWon", id)]]
@@ -1061,38 +1089,45 @@ async function vSpieler(id) {
   const tog = `<div class="row" style="justify-content:space-between;margin:4px 0 0"><span class="small muted">Saison: ${p.apps || 0} Spiele · ${int(p.min)} Minuten</span>
     <div class="toggle">${[[false, "Gesamt"], [true, "Pro 90"]].map(([v, l]) => `<button class="${S.playerP90 === v ? "on" : ""}" data-pp90="${v}">${l}</button>`).join("")}</div></div>
     <div class="seg" data-noswipe style="margin-top:12px">${[[false, `Vergleich: ${esc(league().name)}`], [true, "Vergleich: Top-5-Ligen"]].map(([v, l]) => `<button class="${S.cmpWorld === v ? "on" : ""}" data-cmpw="${v}">${l}</button>`).join("")}</div>
-    <div class="seg" data-noswipe>${[[true, `Nur ${POS_DE[p.pg] ? POS_DE[p.pg] + "-Spieler" : "gleiche Position"}`], [false, "Alle Positionen"]].map(([v, l]) => `<button class="${S.cmpPos === v ? "on" : ""}" data-cmppos="${v}">${l}</button>`).join("")}</div>`;
-  const hasDfl = p.dist != null && !S.cmpWorld;
-  const dflG = hasDfl ? ["zweikampf", "physis"] : [];
-  const groups = isGK ? ["torwart", "kreativ", ...dflG, "disziplin", "einsatz"] : ["angriff", "kreativ", ...dflG, "disziplin", "einsatz"];
+    <div class="seg" data-noswipe>${[...(p.role ? [["role", `Gleiche Rolle`]] : []), ["pos", POS_DE[p.pg] ? `Gleiche Position` : "Gleiche Position"], ["all", "Alle"]].map(([v, l]) => `<button class="${(S.cmpPos === "role" && !p.role ? "pos" : S.cmpPos) === v ? "on" : ""}" data-cmppos="${v}">${l}</button>`).join("")}</div>`;
   const LOWER = ["gc", "fc", "yc", "rc", "off", "minPerG"];
+  const pcFrom = (v, arr, lower) => (arr.length > 5 ? Math.max(0, Math.min(100, Math.round(((arr.filter((x) => (lower ? x > v : x < v)).length + arr.filter((x) => x === v).length / 2) / arr.length) * 100))) : null);
   const pctOf = (k) => {
     const v = pval(p, k, !NO_P90.has(k));
-    if (v == null || p.min < 270 || ["apps", "starts", "min", "xgotFaced", "sotFaced"].includes(k)) return null;
+    if (v == null || p.min < 270 || ["apps", "starts", "min", "xgotFaced", "sotFaced", "s_tackles"].includes(k)) return null;
     if (S.cmpWorld && DFL_KEYS.includes(k)) return null;
-    const arr = pool.map((x) => pval(x, k, !NO_P90.has(k))).filter((x) => x != null);
-    if (arr.length <= 5) return null;
-    const lower = LOWER.includes(k);
-    const better = arr.filter((x) => (lower ? x > v : x < v)).length, same = arr.filter((x) => x === v).length;
-    return Math.max(0, Math.min(100, Math.round(((better + same / 2) / arr.length) * 100)));
+    if (p.dist == null && ["duelsWon", "duelPct", "aerialWon"].includes(k)) return null; // nur bei den Besten der Liga bekannt
+    return pcFrom(v, pool.map((x) => pval(x, k, !NO_P90.has(k))).filter((x) => x != null), LOWER.includes(k));
   };
-  const sections = groups.map((g) => {
-    const [title, rows] = P_STATS[g];
-    const items = rows.map(([k, l, fmt]) => {
+  const fmAll = S.cmpWorld ? await Promise.all(LEAGUES.map((l) => load(`${l.id}/fotmob.json`))) : [await L("fotmob.json")];
+  const mine = (await L("fotmob.json"))?.players?.[id];
+  const allP = Object.assign({}, ...fmAll.map((f) => f?.players || {}));
+  const peers = pool.map((x) => allP[x.id]).filter(Boolean);
+  const PIZZA_SKIP = new Set(["headG", "penG", "gmxg", "xgotFaced", "sotFaced", "s_tackles", "penWon0", "penConc0", "rating0"]);
+  const sections = (isGK ? PG_GK : PG_FIELD).map(([g, title, defs]) => {
+    const items = defs.map(([src, k, i]) => {
+      if (src === "o") {
+        const v = mine?.[k]?.[i]; if (v == null) return null;
+        const m = pfMeta(k, i), l = m.l.replace(" (Opta)", "");
+        const pc = p.min >= 270 ? pcFrom(v, peers.map((x) => x[k]?.[i]).filter((x) => x != null), m.lower) : null;
+        const disp = m.fmt === "%" ? Math.round(v) + "%" : m.fmt === 2 ? f2(v) : m.fmt === 1 ? f1(v) : int(v);
+        return { sk: k + i, l, short: O_SHORT[k + i] || l.replace(/ pro 90$/, "").replace(/^Angekommene /, "").replace(/^Erfolgreiche /, ""), disp, pc, attr: rkAttr("pf", k, i, id), href: rkHref("pf", k, i, id) };
+      }
+      if (i && mine?.[i]) return null; // doppelter Wert: Opta-Wert geht vor
       if (S.cmpWorld && DFL_KEYS.includes(k)) return null;
       const v = pval(p, k, S.playerP90);
       if (v == null && !["g", "a", "sh"].includes(k)) return null;
+      const m = pMeta(k), fmt = m.fmt;
       const disp = v == null ? "–" : fmt === "%" ? Math.round(v) + "%" : fmt === 2 || (S.playerP90 && !NO_P90.has(k)) ? f2(v) : fmt === 1 ? f1(v) : int(v);
-      return { k, l, disp, pc: pctOf(k) };
+      const rkp = S.playerP90 && !NO_P90.has(k) ? ["p", k, id, "90"] : ["p", k, id];
+      return { sk: k, l: m.l, short: SHORT_L[k] || m.l, disp, pc: pctOf(k), attr: rkAttr(...rkp), href: rkHref(...rkp) };
     }).filter(Boolean);
-    const PIZZA_SKIP = new Set(["headG", "penG", "gmxg", "xgotFaced", "sotFaced"]);
-    const withPc = items.filter((x) => x.pc != null && !PIZZA_SKIP.has(x.k));
     if (!items.some((x) => x.disp !== "–")) return "";
-    const rkp = (k) => (S.playerP90 && !NO_P90.has(k) ? ["p", k, id, "90"] : ["p", k, id]);
-    const pizza = g !== "einsatz" && withPc.length >= 3 ? `<div class="pizza">${pizzaSvg(withPc.map((x) => ({ l: SHORT_L[x.k] || x.l, pc: x.pc, href: rkHref(...rkp(x.k)) })))}</div>` : "";
-    return fold(`p-${g}`, title, foldSub(items), `<div class="card tight">${pizza}<div class="list">${items.map((x) => `<div class="kv tap"${rkAttr(...rkp(x.k))}><span class="k">${x.l}</span><span class="v">${x.disp}</span><span class="pct">${x.pc != null ? `<span class="pchip" style="background:${pcColor(x.pc)}">${x.pc}</span>` : ""}</span></div>`).join("")}</div></div>`);
+    const withPc = items.filter((x) => x.pc != null && !PIZZA_SKIP.has(x.sk));
+    const pizza = g !== "einsatz" && withPc.length >= 3 ? `<div class="pizza">${pizzaSvg(withPc.map((x) => ({ l: x.short, pc: x.pc, href: x.href })))}</div>` : "";
+    return fold(`p-${g}`, title, foldSub(items), `<div class="card tight">${pizza}<div class="list">${items.map((x) => `<div class="kv tap"${x.attr}><span class="k">${x.l}</span><span class="v">${x.disp}</span><span class="pct">${x.pc != null ? `<span class="pchip" style="background:${pcColor(x.pc)}">${x.pc}</span>` : ""}</span></div>`).join("")}</div></div>`);
   }).join("");
-  const pcNote = fold("p-help", "So liest du die Kreise", "Was die Zahlen 0 bis 100 bedeuten", `<div class="small" style="line-height:1.5;padding:0 6px 10px">Jedes Stück ist ein Wert. Je weiter es nach außen geht und je grüner es ist, desto besser ist der Spieler darin im Vergleich zu allen Spielern ${S.cmpWorld ? "der Top-5-Ligen" : "der Liga"} ${S.cmpPos && POS_DE[p.pg] ? `auf derselben Position (${POS_DE[p.pg]})` : "aller Positionen"} mit mindestens 450 Minuten. Die Zahl heißt: besser als so viel Prozent dieser Spieler (pro 90 Minuten gerechnet). 50 ist Durchschnitt, 90 heißt Top 10 %. <b>Tippe auf einen Wert oder ein Stück</b>, dann siehst du die komplette Rangliste dazu.</div>`);
+  const pcNote = fold("p-help", "So liest du die Kreise", "Was die Zahlen 0 bis 100 bedeuten", `<div class="small" style="line-height:1.5;padding:0 6px 10px">Jedes Stück ist ein Wert. Je weiter es nach außen geht und je grüner es ist, desto besser ist der Spieler darin im Vergleich zu allen Spielern ${S.cmpWorld ? "der Top-5-Ligen" : "der Liga"} ${S.cmpPos === "all" ? "aller Positionen" : byRole ? `mit derselben Rolle (${ROLE_PL[p.role]})` : POS_DE[p.pg] ? `auf derselben Position (${POS_DE[p.pg]})` : "aller Positionen"} mit mindestens 450 Minuten. Die Zahl heißt: besser als so viel Prozent dieser Spieler (pro 90 Minuten gerechnet). 50 ist Durchschnitt, 90 heißt Top 10 %. <b>Tippe auf einen Wert oder ein Stück</b>, dann siehst du die komplette Rangliste dazu.</div>`);
   const lg = logs?.[id];
   let shotHtml = "", logHtml = "";
   if (lg?.shots?.length) shotHtml = `<div class="h">Schusskarte (${lg.shots.length} Schüsse)</div><div class="card">${pitchSvg(lg.shots, [], {})}
@@ -1107,9 +1142,8 @@ async function vSpieler(id) {
           <td>${min}${st ? "" : "*"}</td><td>${g || ""}</td><td>${a || ""}</td><td>${sh || ""}</td><td>${xg ? f2(xg) : ""}</td><td>${xa ? f2(xa) : ""}</td><td class="l"><span class="form"><i class="${res}" style="width:30px">${gf}:${ga}</i></span>${yc ? ` <span class="yc"></span>` : ""}${rc ? ` <span class="rc"></span>` : ""}</td></tr>`;
       }).join("")}</tbody></table></div><p class="note">* eingewechselt · ST = Spieltag</p>`)}`;
   }
-  const opta = await optaSections(id, p, pool, isGK);
   const prof = await playerProfile(id, p, pool, pctOf);
-  return hero + tog + prof + pcNote + `<div class="h">Alle Werte nach Bereich</div>` + sections + `<p class="note">xG und xA kommen aus unserem eigenen Modell.</p>` + (await statshubSection(id, p)) + opta + shotHtml + logHtml +
+  return hero + tog + prof + pcNote + `<div class="h">Alle Werte nach Bereich <span class="qm" data-tip="__quellen">i</span></div>` + sections + shotHtml + logHtml +
     `<button class="card tap" style="width:100%;text-align:center;font-weight:700;color:var(--accent)" data-pickplayer="${id}">${S.picks.includes(id) ? "✓ Für Vergleich gewählt" : "Mit anderem Spieler vergleichen"}</button>`;
 }
 
@@ -1128,13 +1162,31 @@ const P_PROF_LONG = { npxg: "npxG", g: "Tore", sh: "Schüsse", xgPerShot: "xG pr
   possWonAtt90: "Ballgewinne vorne", chances: "Chancen kreiert", accPass90: "Pässe", longBalls90: "lange Bälle", int90: "Abgefangene Bälle", clear90: "Klärungen", blocks90: "Blocks", duelPct: "Zweikampfquote",
   aerialWon: "Kopfballduelle", fc: "wenig Fouls", xg: "xG", fs: "Fouls gezogen", savePct: "Paradenquote", gPrevented: "verhinderte Gegentore", sv: "Paraden", cs: "Zu-null-Spiele" };
 const foldSub = (items) => { const top = items.filter((x) => x.pc != null).sort((a, b) => b.pc - a.pc)[0]; return `${items.length} Werte${top && top.pc >= 70 ? ` · am besten: ${String(top.l).replace(/ \(.*\)$/, "")} (${top.pc})` : ""}`; };
+// Wichtige Werte je Rolle (gleiche Schreibweise wie P_PROFILE)
+const P_PROFILE_ROLE = {
+  ST: [["e", "npxg", 0, "npxG"], ["e", "g", 0, "Tore"], ["e", "sh", 0, "Schüsse"], ["e", "xgPerShot", 0, "xG/Schuss"], ["o", "boxTouches90", 0, "Strafraum-kontakte"], ["o", "dribbles90", 0, "Dribblings"],
+    ["e", "xa", 0, "xA"], ["o", "bcc", 0, "Groß-chancen kreiert"], ["o", "possWonAtt90", 0, "Ball-gewinne vorne"], ["e", "aerialWon", 0, "Kopfball-duelle"]],
+  FL: [["o", "dribbles90", 0, "Dribblings"], ["o", "dribbles90", 1, "Dribbling-quote"], ["e", "xa", 0, "xA"], ["e", "kp", 0, "Schuss-vorlagen"], ["o", "chances", 0, "Chancen-kreiert"], ["o", "bcc", 0, "Groß-chancen kreiert"],
+    ["e", "npxg", 0, "npxG"], ["e", "sh", 0, "Schüsse"], ["o", "boxTouches90", 0, "Strafraum-kontakte"], ["o", "possWonAtt90", 0, "Ball-gewinne vorne"]],
+  OM: [["e", "xa", 0, "xA"], ["e", "kp", 0, "Schuss-vorlagen"], ["o", "chances", 0, "Chancen-kreiert"], ["o", "bcc", 0, "Groß-chancen kreiert"], ["e", "npxg", 0, "npxG"], ["e", "sh", 0, "Schüsse"],
+    ["o", "dribbles90", 0, "Dribblings"], ["o", "boxTouches90", 0, "Strafraum-kontakte"], ["o", "accPass90", 1, "Passquote"], ["o", "possWonAtt90", 0, "Ball-gewinne vorne"]],
+  ZM: [["o", "accPass90", 0, "Pässe"], ["o", "accPass90", 1, "Passquote"], ["o", "longBalls90", 0, "lange-Bälle"], ["e", "xa", 0, "xA"], ["o", "chances", 0, "Chancen-kreiert"], ["o", "dribbles90", 0, "Dribblings"],
+    ["o", "int90", 0, "Abgefangen"], ["o", "possWonAtt90", 0, "Ball-gewinne vorne"], ["e", "duelPct", 0, "Zweikampf-quote"], ["e", "npxg", 0, "npxG"]],
+  DM: [["o", "int90", 0, "Abgefangen"], ["o", "blocks90", 0, "Blocks"], ["o", "clear90", 0, "Klärungen"], ["e", "duelPct", 0, "Zweikampf-quote"], ["o", "accPass90", 0, "Pässe"], ["o", "accPass90", 1, "Passquote"],
+    ["o", "longBalls90", 0, "lange-Bälle"], ["o", "possWonAtt90", 0, "Ball-gewinne vorne"], ["e", "xa", 0, "xA"], ["e", "fc", 0, "wenig Fouls"]],
+  AV: [["o", "chances", 0, "Chancen-kreiert"], ["e", "xa", 0, "xA"], ["o", "dribbles90", 0, "Dribblings"], ["e", "crosses", 0, "Flanken"], ["o", "int90", 0, "Abgefangen"], ["o", "blocks90", 0, "Blocks"],
+    ["e", "duelPct", 0, "Zweikampf-quote"], ["o", "accPass90", 0, "Pässe"], ["o", "possWonAtt90", 0, "Ball-gewinne vorne"], ["o", "clear90", 0, "Klärungen"]],
+  IV: [["o", "clear90", 0, "Klärungen"], ["o", "int90", 0, "Abgefangen"], ["o", "blocks90", 0, "Blocks"], ["e", "duelPct", 0, "Zweikampf-quote"], ["e", "aerialWon", 0, "Kopfball-duelle"],
+    ["o", "accPass90", 0, "Pässe"], ["o", "accPass90", 1, "Passquote"], ["o", "longBalls90", 0, "lange-Bälle"], ["o", "longBalls90", 1, "Quote lange-Bälle"], ["e", "fc", 0, "wenig Fouls"]],
+  TW: null,
+};
 async function playerProfile(id, p, pool, pctOf) {
   if (p.min < 270) return "";
   const fms = S.cmpWorld ? await Promise.all(LEAGUES.map((l) => load(`${l.id}/fotmob.json`))) : [await L("fotmob.json")];
   const allP = Object.assign({}, ...fms.map((f) => f?.players || {}));
   const mine = (await L("fotmob.json"))?.players?.[id];
   const peers = pool.map((x) => allP[x.id]).filter(Boolean);
-  let defs = P_PROFILE[p.pg] || P_PROFILE.M;
+  let defs = P_PROFILE_ROLE[p.role] || P_PROFILE[p.pg] || P_PROFILE.M;
   // Ohne Opta-Werte (Spieler fehlt bei FotMob): mit eigenen Werten auffüllen
   if (!mine && p.pg !== "G") defs = [...defs, ...[["e", "xg", 0, "xG"], ["e", "xa", 0, "xA"], ["e", "kp", 0, "Schuss-vorlagen"], ["e", "sh", 0, "Schüsse"], ["e", "fs", 0, "gefoult"], ["e", "fc", 0, "wenig Fouls"]].filter((d) => !defs.some((x) => x[1] === d[1]))];
   const items = defs.map(([src, k, i, l]) => {
@@ -1151,21 +1203,9 @@ async function playerProfile(id, p, pool, pctOf) {
   if (items.length < 5) return "";
   const good = items.filter((x) => x.pc >= 80).sort((a, b) => b.pc - a.pc).slice(0, 4), bad = items.filter((x) => x.pc <= 20).sort((a, b) => a.pc - b.pc).slice(0, 3);
   const chip = (x, cls) => `<span class="chip ${cls} tap" data-rk data-go="${x.href}"><b>${x.pc}</b>${esc(x.long)}</span>`;
-  return `<div class="h">Profil${{ G: " als Torwart", D: " als Verteidiger", M: " als Mittelfeldspieler", F: " als Stürmer" }[p.pg] || ""}</div><div class="card tight"><div class="pizza">${pizzaSvg(items)}</div>
+  return `<div class="h">Profil${p.role ? " als " + ROLE_DE[p.role] : { G: " als Torwart", D: " als Verteidiger", M: " als Mittelfeldspieler", F: " als Stürmer" }[p.pg] || ""}</div><div class="card tight"><div class="pizza">${pizzaSvg(items)}</div>
     ${good.length || bad.length ? `<div class="chips" style="padding:0 14px 6px">${good.map((x) => chip(x, "good")).join("")}${bad.map((x) => chip(x, "bad")).join("")}</div>` : ""}
-    <div class="tiny muted" style="padding:4px 14px 12px">Die wichtigsten Werte für diese Position, pro 90 Minuten. Grün = Top 20 %, Rot = untere 20 %. Alle weiteren Werte stehen unten zum Aufklappen.</div></div>`;
-}
-
-/* Zweikämpfe & Tacklings aus StatsHub (tägliche Bestenlisten, nur die Besten der Liga) */
-async function statshubSection(id, p) {
-  const sh = await L("statshub.json"), x = sh?.players?.[id];
-  if (!x) return "";
-  const rows = [["duelsWon", "Gewonnene Zweikämpfe"], ["aerialsWon", "Gewonnene Kopfballduelle"], ["tackles", "Tacklings"]]
-    .filter(([k]) => x[k] && !(p.dist != null && k !== "tackles"))
-    .map(([k, l]) => { const [v, rank, min] = x[k]; return `<div class="kv tap"${rkAttr("p", { tackles: "s_tackles", aerialsWon: "aerialWon" }[k] || k, id, S.playerP90 ? "90" : "")}><span class="k">${l}</span><span class="v">${S.playerP90 && min ? f2((v / min) * 90) : int(v)}</span><span class="pct"><span class="pchip" style="background:${pcColor(Math.max(0, 100 - (rank - 1) * 2.5))}">#${rank}</span></span></div>`; });
-  if (!rows.length) return "";
-  return fold("p-statshub", "Zweikämpfe & Tacklings", `${rows.length} Werte von StatsHub`, `<div class="card tight"><div class="list">${rows.join("")}</div></div>`) + `
-    <p class="note">Quelle: StatsHub${sh.at ? `, Stand ${dt(sh.at, { day: "2-digit", month: "2-digit" })}` : ""} · Die Zahl im Kreis ist der Platz in der Liga (gezählt werden nur die besten ${Math.max(...Object.values(sh.n || { a: 30 }))}).</p>`;
+    <div class="tiny muted" style="padding:4px 14px 12px">Die wichtigsten Werte für diese Rolle, pro 90 Minuten. Grün = Top 20 %, Rot = untere 20 %. Alle weiteren Werte stehen unten zum Aufklappen.</div></div>`;
 }
 
 /* Opta-Werte aus FotMob (über den Daten-Knopf geladen) */
@@ -1178,33 +1218,6 @@ const OPTA_P = {
     ["fouls90", 0, "Fouls pro 90", 1, true], ["penConc", 0, "Elfmeter verursacht", 0, true]]],
   torwart: ["Opta: Torwart", [["saves90", 0, "Paraden pro 90", 2], ["conceded90", 0, "Gegentore pro 90", 2, true], ["cleanSheets", 0, "Zu-null-Spiele", 0]]],
 };
-async function optaSections(id, p, pool, isGK) {
-  const fms = S.cmpWorld ? await Promise.all(LEAGUES.map((l) => load(`${l.id}/fotmob.json`))) : [await L("fotmob.json")];
-  const mine = (await L("fotmob.json"))?.players?.[id];
-  if (!mine) return "";
-  const allP = Object.assign({}, ...fms.map((f) => f?.players || {}));
-  const peers = pool.map((x) => allP[x.id]).filter(Boolean);
-  const groups = isGK ? ["torwart", "ball"] : ["angriff", "ball", "defensive"];
-  const html = groups.map((g) => {
-    const [title, rows] = OPTA_P[g];
-    const items = rows.map(([k, i, l, fmt, lower]) => {
-      const v = mine[k]?.[i];
-      if (v == null) return null;
-      const arr = peers.map((x) => x[k]?.[i]).filter((x) => x != null);
-      let pc = null;
-      if (arr.length > 5) { const better = arr.filter((x) => (lower ? x > v : x < v)).length, same = arr.filter((x) => x === v).length; pc = Math.round(((better + same / 2) / arr.length) * 100); }
-      const disp = fmt === "%" ? Math.round(v) + "%" : fmt === 2 ? f2(v) : fmt === 1 ? f1(v) : int(v);
-      return { l, disp, pc, href: rkHref("pf", k, i, id) };
-    }).filter(Boolean);
-    if (!items.length) return "";
-    const withPc = items.filter((x) => x.pc != null);
-    const pizza = withPc.length >= 3 ? `<div class="pizza">${pizzaSvg(withPc.map((x) => ({ l: x.l.replace(/ pro 90$/, "").replace(/^Angekommene /, ""), pc: x.pc, href: x.href })))}</div>` : "";
-    return fold(`po-${g}`, title, foldSub(items), `<div class="card tight">${pizza}<div class="list">${items.map((x) => `<div class="kv tap" data-rk data-go="${x.href}"><span class="k">${x.l}</span><span class="v">${x.disp}</span><span class="pct">${x.pc != null ? `<span class="pchip" style="background:${pcColor(x.pc)}">${x.pc}</span>` : ""}</span></div>`).join("")}</div></div>`);
-  }).join("");
-  const at = (await L("fotmob.json"))?.at;
-  return html + `<p class="note">Opta-Werte über FotMob, geladen mit dem Daten-Knopf${at ? ` am ${dt(at, { day: "2-digit", month: "2-digit" })}` : ""}. Werte „pro 90“ und Quoten zählen FotMob-seitig nur Spieler mit genug Einsatzzeit.</p>`;
-}
-
 /* ================================================================ Rangliste zu einem einzelnen Wert (Antippen auf Spieler- und Teamseiten) */
 // Link: #/<liga>/rang/<art>~<wert>[~<index>]~<id>[~90]
 //   p  = Spielerwert (players/squads), pf = FotMob-Spielerwert [wert, index], ps = nicht genutzt
@@ -1357,7 +1370,7 @@ async function vRang(arg) {
   const all = await playerPool(S.rkWorld);
   const focus = all.find((x) => x.id === r.id);
   const val = (p) => (isPf ? p.fm?.[r.key]?.[r.idx] ?? null : BIO_KEYS[r.key] ? p[r.key] ?? null : pval(p, r.key, p90));
-  const list = all.filter((p) => p.id === r.id || ((p.min || 0) >= minMin && (!S.rkPos || !focus || p.pg === focus.pg) && val(p) != null && !(p.min === 0 && !BIO_KEYS[r.key])))
+  const list = all.filter((p) => p.id === r.id || ((p.min || 0) >= minMin && (!S.rkPos || !focus || (focus.role ? p.role === focus.role : p.pg === focus.pg)) && val(p) != null && !(p.min === 0 && !BIO_KEYS[r.key])))
     .map((p) => ({ p, v: val(p) })).filter((x) => x.v != null);
   const asc = S.rkAsc ?? (ASC_DEFAULT.has(r.key) || !!meta.lower);
   list.sort((a, b) => (asc ? a.v - b.v : b.v - a.v));
@@ -1368,7 +1381,7 @@ async function vRang(arg) {
   const me = list.find((x) => x.p.id === r.id);
   const head = me ? `<div class="card rkhead"><div class="row" style="gap:12px">${photo(me.p)}<div class="grow" style="min-width:0"><div class="ell" style="font-weight:800;font-size:17px">${esc(me.p.name)}</div><div class="muted small">Platz ${me.rank} von ${list.length}</div></div><b class="num pos" style="font-size:24px">${rkFmt(me.v, meta.fmt, dec)}</b></div></div>`
     : focus ? `<div class="card small muted">${esc(focus.name)} hat für diesen Wert noch keine Zahl.</div>` : "";
-  const posName = focus && POS_DE[focus.pg] ? POS_DE[focus.pg] : null;
+  const posName = focus && (ROLE_PL[focus.role] || POS_DE[focus.pg]) || null;
   const controls = `<div class="controls rkctl">
     ${noP90 ? "" : ctrl("data-rkp90", [[false, "Gesamt"], [true, "Pro 90"]], S.rkP90)}
     ${ctrl("data-rkasc", [[false, "Höchste zuerst"], [true, "Niedrigste zuerst"]], asc)}
@@ -1391,19 +1404,40 @@ const LEADER_CATS = [
   ["o_bcm", "Großchancen vergeben (Opta)"], ["o_boxT", "Ballkontakte im Strafraum pro 90 (Opta)"], ["o_accPass", "Angekommene Pässe pro 90 (Opta)"], ["o_passPct", "Passquote (Opta)"], ["o_longPct", "Quote lange Bälle (Opta)"],
   ["o_int", "Abgefangene Bälle pro 90 (Opta)"], ["o_clear", "Klärungen pro 90 (Opta)"], ["o_block", "Geblockte Schüsse pro 90 (Opta)"], ["o_possWonAtt", "Ballgewinne im letzten Drittel pro 90 (Opta)"],
   ["sv", "Paraden (Torwart)"], ["gPrevented", "Verhinderte Gegentore (Torwart)"], ["cs", "Zu-null-Spiele (Torwart)"], ["savePct", "Paradenquote (Torwart)"], ["min", "Minuten"],
+  ["sotPct", "Schussgenauigkeit"], ["conv", "Chancenverwertung"], ["xgPerShot", "xG pro Schuss"], ["headSh", "Kopfballschüsse"], ["penG", "Elfmetertore"], ["crosses", "Flanken"],
+  ["o_xgot", "xGOT (Opta)"], ["o_long", "Angekommene lange Bälle pro 90 (Opta)"], ["o_penWon", "Elfmeter herausgeholt (Opta)"], ["o_penConc", "Elfmeter verursacht (Opta)"],
+  ["gc", "Gegentore (Torwart)"], ["sotFaced", "Schüsse aufs Tor gegen (Torwart)"], ["xgotFaced", "xG aufs Tor gegen (Torwart)"], ["o_saves", "Paraden pro 90 (Torwart, Opta)"],
+  ["apps", "Spiele"], ["starts", "Startelf"], ["minPerG", "Minuten pro Tor"],
 ];
+// Gliederung im Auswahlmenü (jeder Wert steht in genau einem Bereich)
+const CAT_GROUPS = [
+  ["Tore & Abschluss", ["g", "xg", "npxg", "gmxg", "sh", "sot", "sotPct", "conv", "boxSh", "xgPerShot", "headSh", "headG", "penG", "o_boxT", "o_xgot", "o_bcm", "o_penWon", "minPerG"]],
+  ["Chancenkreierung", ["xa", "kp", "o_chances", "o_bcc", "xgxa"]],
+  ["Passspiel & Vorlagen", ["a", "ga", "o_accPass", "o_passPct", "passPct", "o_long", "o_longPct", "crosses", "ballActions"]],
+  ["Dribbling", ["o_drib", "o_dribPct"]],
+  ["Defensive & Zweikämpfe", ["duelsWon", "duelPct", "aerialWon", "s_tackles", "o_int", "o_clear", "o_block", "o_possWonAtt"]],
+  ["Laufen & Tempo", ["dist", "intRuns", "sprints", "speed"]],
+  ["Fouls & Karten", ["fs", "fc", "yc", "rc", "off", "o_penConc"]],
+  ["Torwart", ["sv", "savePct", "gPrevented", "cs", "gc", "sotFaced", "xgotFaced", "o_saves"]],
+  ["Überblick", ["o_rating", "min", "apps", "starts"]],
+];
+const catSelect = (cur) => { const lab = Object.fromEntries(LEADER_CATS); const used = new Set(CAT_GROUPS.flatMap((g) => g[1]));
+  return [...CAT_GROUPS, ["Weitere", LEADER_CATS.map((c) => c[0]).filter((k) => !used.has(k))]].filter((g) => g[1].length).map(([t, ks]) => `<optgroup label="${esc(t)}">${ks.filter((k) => lab[k]).map((k) => `<option value="${k}" ${k === cur ? "selected" : ""}>${esc(lab[k])}</option>`).join("")}</optgroup>`).join(""); };
 const TEAM_CATS = [["xg", "xG"], ["opp_xg", "xG gegen", true], ["xpts", "xPts"], ["gf", "Tore"], ["ga", "Gegentore", true], ["possessionPct", "Ballbesitz"], ["passPct", "Passquote"], ["totalShots", "Schüsse"], ["shotsOnTarget", "Schüsse aufs Tor"],
-  ["opp_totalShots", "Schüsse gegen", true], ["wonCorners", "Ecken"], ["totalTackles", "Tacklings"], ["interceptions", "Abgefangene Bälle"], ["totalClearance", "Klärungen"], ["saves", "Paraden"], ["foulsCommitted", "Fouls"], ["yellowCards", "Gelbe Karten"], ["redCards", "Rote Karten"], ["offsides", "Abseits"]];
+  ["opp_totalShots", "Schüsse gegen", true], ["wonCorners", "Ecken"], ["totalTackles", "Tacklings"], ["interceptions", "Abgefangene Bälle"], ["totalClearance", "Klärungen"], ["saves", "Paraden"], ["foulsCommitted", "Fouls"], ["yellowCards", "Gelbe Karten"], ["redCards", "Rote Karten"], ["offsides", "Abseits"],
+  ["sotPct", "Schussgenauigkeit"], ["conv", "Chancenverwertung"], ["blockedShots", "Geblockte Schüsse"], ["penGoals", "Elfmetertore"], ["opp_shotsOnTarget", "Schüsse aufs Tor gegen", true], ["savePct", "Paradenquote"], ["tacklePct", "Erfolgreiche Tacklings"],
+  ["totalPasses", "Pässe"], ["accuratePasses", "Angekommene Pässe"], ["totalCrosses", "Flanken"], ["crossPct", "Flankenquote"], ["totalLongBalls", "Lange Bälle"], ["longPct", "Quote lange Bälle"],
+  ["gd", "Tordifferenz"], ["xgd", "xG-Differenz"], ["fin", "Tore minus xG (Abschlussstärke)"], ["gkd", "xG gegen minus Gegentore (Abwehr/Torwart)"], ["xgot", "xGOT (aufs Tor)"], ["opp_xgot", "xG aufs Tor gegen", true]];
 
-const PCT_CATS = new Set(["savePct", "duelPct", "passPct", "o_dribPct", "o_passPct", "o_longPct"]);
+const PCT_CATS = new Set(["savePct", "duelPct", "passPct", "o_dribPct", "o_passPct", "o_longPct", "sotPct", "conv"]);
 const catFmt = (k, v, dec) => (v == null ? "–" : PCT_CATS.has(k) ? Math.round(v) + "%" : k === "o_rating" || ["o_int", "o_clear", "o_block", "o_boxT", "o_saves"].includes(k) ? f2(v) : dec ? f2(v) : ["dist", "speed"].includes(k) || (k.startsWith("o_") && !Number.isInteger(v)) ? f1(v) : int(v));
 // Übersicht: alle Werte nacheinander mit den Top 5
 const OVERVIEW = [
   ["Tore & Abschluss", ["g", "xg", "npxg", "sh", "sot", "o_boxT", "o_bcm"]],
-  ["Vorlagen & Kreativität", ["a", "ga", "xa", "kp", "o_chances", "o_bcc"]],
-  ["Dribblings & Passspiel", ["o_drib", "o_dribPct", "o_accPass", "o_passPct", "o_longPct"]],
-  ["Laufen & Zweikämpfe", ["dist", "sprints", "speed", "duelsWon", "aerialWon"]],
-  ["Defensive", ["s_tackles", "o_int", "o_possWonAtt", "o_clear", "o_block"]],
+  ["Chancenkreierung", ["xa", "kp", "o_chances", "o_bcc", "xgxa"]],
+  ["Passspiel & Dribbling", ["a", "ga", "o_drib", "o_dribPct", "o_accPass", "o_passPct", "o_longPct"]],
+  ["Defensive & Zweikämpfe", ["duelsWon", "duelPct", "aerialWon", "s_tackles", "o_int", "o_possWonAtt", "o_clear", "o_block"]],
+  ["Laufen & Tempo", ["dist", "sprints", "intRuns", "speed"]],
   ["Torhüter", ["sv", "cs", "gPrevented", "savePct"]],
   ["Bewertung & Disziplin", ["o_rating", "fs", "fc", "yc", "rc"]],
 ];
@@ -1436,6 +1470,17 @@ async function statsOverview(teams) {
     `<p class="note">Tippe auf „Alle →“ für die komplette Rangliste mit Filtern. Quoten und Opta-Werte erst ab 450 Minuten. Tacklings${S.lg === "bl1" ? "" : ", Zweikämpfe und Kopfballduelle"} kommen täglich von StatsHub und nur für die besten 30 bis 40 der Liga.</p>`;
 }
 
+// Alle weiteren Teamwerte (Opta, Spielverlauf, Laufdaten) als Links zur jeweiligen Rangliste
+function moreTeamVals() {
+  const row = (l, href) => `<div class="kv tap" data-rk data-go="${href}"><span class="k">${esc(l)}</span><i class="chev"></i></div>`;
+  const rows = [
+    ...OPTA_T.map(([k, i, l]) => row(l.replace(" (Opta)", "") + " · Opta", rkHref("tf", k, i, "0"))),
+    ...Object.entries(TV).map(([k, x]) => row(x[0], rkHref("tv", k, "0"))),
+    ...(S.lg === "bl1" ? [["km", "Ø km pro Spiel"], ["kmOpp", "Ø km der Gegner"], ["spr", "Ø Sprints pro Spiel"], ["xg", "xG (offiziell, DFL)"]].map(([k, l]) => row(l, rkHref("td", k, "0"))) : []),
+    row("Elo-Wertung", rkHref("te", "elo", "0")),
+  ];
+  return `<div class="h">Weitere Teamwerte</div><div class="card tight list">${rows.join("")}</div><p class="note">Tippe einen Wert an, dann siehst du die Rangliste aller Teams.</p>`;
+}
 async function vStats() {
   const seg = `<div class="seg">${[["uebersicht", "Übersicht"], ["spieler", "Spieler"], ["teams", "Teams"]].map(([k, l]) => `<button class="${S.statKind === k ? "on" : ""}" data-skind="${k}">${l}</button>`).join("")}</div>`;
   const { teams } = await base();
@@ -1450,21 +1495,21 @@ async function vStats() {
     const max = Math.max(...rows.map((r) => Math.abs(r.v || 0)), 0.01);
     return seg + `<div class="controls"><select data-statcatt>${TEAM_CATS.map(([k, l]) => `<option value="${k}" ${k === cat[0] ? "selected" : ""}>${l}</option>`).join("")}</select>
       <div class="toggle" style="flex:none">${[[false, "Gesamt"], [true, "Pro Spiel"]].map(([v, l]) => `<button class="${S.statP90 === v ? "on" : ""}" data-sp90="${v}">${l}</button>`).join("")}</div></div>
-      ${explain(cat[1])}<div class="card tight list">${rows.map((r, i) => `<a class="li tap" href="#/${S.lg}/team/${r.tid}"><span class="dim small" style="width:20px">${i + 1}</span>${crest(teams[r.tid])}<span class="grow"><div class="ell small" style="font-weight:600">${esc(teams[r.tid]?.short || "")}</div><div class="pbar" style="margin-top:5px"><i style="width:${(Math.abs(r.v || 0) / max) * 100}%;background:var(--accent)"></i></div></span><b class="num" style="width:58px;text-align:right">${avg ? Math.round(r.v) + "%" : S.statP90 || !Number.isInteger(r.v) ? f2(r.v) : r.v}</b></a>`).join("")}</div>`;
+      ${explain(cat[1])}<div class="card tight list">${rows.map((r, i) => `<a class="li tap" href="#/${S.lg}/team/${r.tid}"><span class="dim small" style="width:20px">${i + 1}</span>${crest(teams[r.tid])}<span class="grow"><div class="ell small" style="font-weight:600">${esc(teams[r.tid]?.short || "")}</div><div class="pbar" style="margin-top:5px"><i style="width:${(Math.abs(r.v || 0) / max) * 100}%;background:var(--accent)"></i></div></span><b class="num" style="width:58px;text-align:right">${avg ? Math.round(r.v) + "%" : S.statP90 || !Number.isInteger(r.v) ? f2(r.v) : r.v}</b></a>`).join("")}</div></div>${moreTeamVals()}`;
   }
   const players = ((await L("players.json")) || []).map(penrich);
   if (!players.length) return seg + `<div class="empty">Noch keine Spielerstatistiken.</div>`;
   const cat = LEADER_CATS.find((c) => c[0] === S.statCat) || LEADER_CATS[0];
   const gkOnly = cat[1].includes("(Torwart)");
   const q = S.search.toLowerCase();
-  const list = players.filter((p) => p.min >= S.statMin && (!S.statPos || p.pg === S.statPos) && (!S.statTeam || p.tid === S.statTeam) && (!gkOnly || p.pg === "G") && (!q || (p.name || "").toLowerCase().includes(q)) && pval(p, cat[0], S.statP90) != null)
+  const list = players.filter((p) => p.min >= S.statMin && (!S.statPos || (S.statPos.startsWith("r:") ? p.role === S.statPos.slice(2) : p.pg === S.statPos)) && (!S.statTeam || p.tid === S.statTeam) && (!gkOnly || p.pg === "G") && (!q || (p.name || "").toLowerCase().includes(q)) && pval(p, cat[0], S.statP90) != null)
     .sort((a, b) => (pval(b, cat[0], S.statP90) ?? -1e9) - (pval(a, cat[0], S.statP90) ?? -1e9)).slice(0, 100);
   const max = Math.max(...list.map((p) => Math.abs(pval(p, cat[0], S.statP90) || 0)), 0.01);
-  const dec = (S.statP90 && !NO_P90.has(cat[0])) || ["xg", "npxg", "xa", "xgxa", "gmxg", "gPrevented"].includes(cat[0]);
+  const dec = (S.statP90 && !NO_P90.has(cat[0])) || ["xg", "npxg", "xa", "xgxa", "gmxg", "gPrevented", "xgPerShot", "xgotFaced"].includes(cat[0]);
   return seg + `<div class="controls">
-      <select data-statcat>${LEADER_CATS.map(([k, l]) => `<option value="${k}" ${k === cat[0] ? "selected" : ""}>${l}</option>`).join("")}</select>
+      <select data-statcat>${catSelect(cat[0])}</select>
       <select data-statteam><option value="">Alle Teams</option>${Object.values(teams).sort((a, b) => a.name.localeCompare(b.name)).map((t) => `<option value="${t.id}" ${t.id === S.statTeam ? "selected" : ""}>${esc(t.name)}</option>`).join("")}</select>
-      <select data-statpos><option value="">Alle Positionen</option>${Object.entries(POS_DE).map(([k, l]) => `<option value="${k}" ${k === S.statPos ? "selected" : ""}>${l}</option>`).join("")}</select>
+      <select data-statpos><option value="">Alle Positionen</option><optgroup label="Rolle">${Object.entries(ROLE_DE).map(([k, l]) => `<option value="r:${k}" ${"r:" + k === S.statPos ? "selected" : ""}>${l}</option>`).join("")}</optgroup><optgroup label="Grobe Position">${Object.entries(POS_DE).map(([k, l]) => `<option value="${k}" ${k === S.statPos ? "selected" : ""}>${l}</option>`).join("")}</optgroup></select>
       <select data-statmin>${[0, 300, 600, 900].map((v) => `<option value="${v}" ${v === S.statMin ? "selected" : ""}>ab ${v} Minuten</option>`).join("")}</select>
       <input type="search" placeholder="Spieler suchen" value="${esc(S.search)}" data-search></div>${explain(cat[1])}
     <div class="row" style="justify-content:space-between;margin-bottom:10px"><span class="small muted">Top ${list.length}</span><div class="toggle">${[[false, "Gesamt"], [true, "Pro 90 Min."]].map(([v, l]) => `<button class="${S.statP90 === v ? "on" : ""}" data-sp90="${v}">${l}</button>`).join("")}</div></div>
@@ -1644,14 +1689,51 @@ const GLOSS = [
   [["form"], "Form", "Die letzten fünf Spiele, das neueste rechts. S = Sieg, U = Unentschieden, N = Niederlage."],
   [["wert"], "Fairplay-Wert", "Gelb zählt 1 Punkt, Rot (auch Gelb-Rot) zählt 3. Weniger ist fairer."],
   [["auslastung"], "Auslastung", "Durchschnittliche Zuschauer geteilt durch die Stadionkapazität."],
+  [["schüsse"], "Schüsse", "Alle Torschüsse: aufs Tor, daneben und geblockt."],
+  [["tore"], "Tore", "Erzielte Tore in dieser Saison (ohne Eigentore, Elfmeter zählen mit)."],
+  [["vorlagen"], "Vorlagen", "Pässe oder Flanken, aus denen direkt ein Tor fiel."],
+  [["kopfballschüsse"], "Kopfballschüsse", "Schüsse mit dem Kopf."], [["kopfballtore"], "Kopfballtore", "Tore mit dem Kopf."], [["elfmetertore"], "Elfmetertore", "Per Elfmeter erzielte Tore."],
+  [["gegentore"], "Gegentore", "Tore, die der Torwart kassiert hat, solange er im Spiel war."],
+  [["schüsse aufs tor gegen"], "Schüsse aufs Tor gegen", "Schüsse aufs Tor, die der Torwart abbekommen hat (gehalten und Gegentore)."],
+  [["spiele"], "Spiele", "Spiele mit mindestens einer Minute Einsatz."], [["startelf"], "Startelf", "Spiele von Beginn an."], [["minuten"], "Minuten", "Gespielte Minuten ohne Nachspielzeit-Zuschlag."],
+  [["tore + vorlagen"], "Tore + Vorlagen", "Scorerpunkte: Tore plus Vorlagen."],
+  [["gelbe karten"], "Gelbe Karten", "Gelbe Karten in dieser Saison (Gelb-Rot zählt als Rot)."], [["rote karten"], "Rote Karten", "Rote Karten und Gelb-Rot."],
+  [["ballkontakte im strafraum pro 90", "ballkontakte im strafraum", "strafraumkontakte", "strafraum-kontakte"], "Ballkontakte im Strafraum", "Wie oft ein Spieler pro 90 Minuten den Ball im gegnerischen Strafraum berührt. Zeigt, wie oft er in Torgefahr-Zonen auftaucht."],
+  [["großchancen kreiert", "groß-chancen kreiert"], "Großchancen kreiert", "Pässe oder Aktionen, nach denen ein Mitspieler eine klare Torchance hatte (Opta-Definition: der Schütze hat eine sehr gute Chance, meist aus kurzer Distanz und frei)."],
+  [["großchancen vergeben", "großchancen"], "Großchancen vergeben", "Klare Torchancen, die der Spieler selbst nicht verwertet hat. Weniger ist besser."],
+  [["kreierte chancen", "chancen kreiert", "chancen-kreiert"], "Kreierte Chancen", "Pässe, aus denen ein Mitspieler zum Abschluss kam. Entspricht den Schussvorlagen laut Opta."],
+  [["elfmeter herausgeholt"], "Elfmeter herausgeholt", "Wie oft der Spieler einen Elfmeter durch ein Foul an ihm erzwungen hat."],
+  [["elfmeter verursacht"], "Elfmeter verursacht", "Wie oft ein Foul des Spielers zu einem Elfmeter geführt hat. Weniger ist besser."],
+  [["pässe", "angekommene pässe"], "Angekommene Pässe", "Pässe pro 90 Minuten, die beim Mitspieler angekommen sind. Hoch bei Spielern, die das Spiel aufbauen."],
+  [["dribblings", "dribbling-quote", "dribbling-erfolgsquote"], "Dribblings", "Erfolgreiche Dribblings pro 90 Minuten: Der Spieler geht an einem Gegner vorbei und behält den Ball. Die Quote zeigt, wie oft solche Versuche klappen."],
+  [["ballgewinne im letzten drittel", "ballgewinne vorne", "ball-gewinne vorne"], "Ballgewinne im letzten Drittel", "Wie oft der Spieler pro 90 Minuten dem Gegner im letzten Drittel des Platzes den Ball abnimmt. Zeigt Pressing und Gegenpressing."],
+  [["blocks", "geblockte schüsse"], "Geblockte Schüsse", "Schüsse, die der Spieler vor dem Tor mit dem Körper geblockt hat."],
+  [["fotmob-bewertung", "bewertung"], "FotMob-Bewertung", "Durchschnittsnote von 1 bis 10, aus vielen Spielaktionen berechnet. 7,0 ist ordentlich, über 7,5 sehr stark."],
+  [["__quellen"], "Woher die Werte kommen", "Eigene Werte (Tore, Schüsse, xG, xA, Karten, Einsätze) stammen aus ESPN und unserem eigenen xG-Modell. Laufdistanz, Sprints und Zweikämpfe der Bundesliga kommen von der DFL (bundesliga.com). Dribblings, Pässe, Defensivwerte und Bewertung sind Opta-Daten über FotMob. Tacklings und Zweikämpfe außerhalb der Bundesliga kommen von StatsHub, nur für die Besten der Liga. Marktwerte: Transfermarkt, Stand Juni 2026."],
   [["marktwert", "kaderwert"], "Marktwert", "Geschätzter Wert laut Transfermarkt-Community. Stand Juni 2026, da neuere Daten nicht frei verfügbar sind."],
 ];
 const GLOSS_MAP = new Map();
 GLOSS.forEach(([keys, title, text]) => keys.forEach((k) => GLOSS_MAP.set(k, [title, text])));
 const tipKey = (s) => s.replace(/\s+/g, " ").trim().toLowerCase();
+// Erklärung finden, auch wenn der Name Zusätze trägt („… pro 90“, „(Opta)“)
+function glossFor(txt) {
+  let k = tipKey(txt || "");
+  for (const f of [(x) => x, (x) => x.replace(/ \((opta|torwart|dfl)\)$/, ""), (x) => x.replace(/ pro (90|spiel)$/, ""), (x) => x.replace(/^(angekommene|erfolgreiche) /, "")]) { k = f(k); if (GLOSS_MAP.has(k)) return k; }
+  return GLOSS_MAP.has(tipKey(txt || "")) ? tipKey(txt) : null;
+}
 function markTips(root) {
   root.querySelectorAll(".kv .k, th, .kpi span, .statrow .lbl span, .glossable").forEach((el) => {
-    if (el.dataset.tip || el.querySelector("[data-tip]") || el.closest("[data-rk]")) return;
+    if (el.dataset.tip || el.dataset.qmDone || el.querySelector("[data-tip]")) return;
+    if (el.closest("[data-rk]")) {
+      // Antippbare Zeilen (Rangliste): kleines „?“ neben dem Namen erklärt den Wert
+      if (!el.classList.contains("k")) return;
+      const gq = glossFor(el.textContent);
+      if (!gq) return;
+      const q = document.createElement("span");
+      q.className = "qm"; q.dataset.tip = gq; q.textContent = "?"; el.appendChild(q);
+      el.dataset.qmDone = "1";
+      return;
+    }
     const first = el.firstChild, mixed = first?.nodeType === 3 && el.children.length;
     const txt = first?.nodeType === 3 ? first.textContent : el.textContent;
     const g = GLOSS_MAP.get(tipKey(txt || ""));
@@ -1785,7 +1867,7 @@ document.addEventListener("click", (e) => {
   else if (d.h2hf) S.h2hF = d.h2hf;
   else if (d.pp90) S.playerP90 = d.pp90 === "true";
   else if (d.cmpw) S.cmpWorld = d.cmpw === "true";
-  else if (d.cmppos) S.cmpPos = d.cmppos === "true";
+  else if (d.cmppos) S.cmpPos = d.cmppos;
   else if (d.tview) { S.tblView = d.tview; localStorage.setItem("tblView", d.tview); }
   else if (d.sp90) S.statP90 = d.sp90 === "true";
   else if (d.skind) S.statKind = d.skind;
