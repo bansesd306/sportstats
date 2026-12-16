@@ -158,26 +158,3 @@ def run(data: Path, write) -> dict:
     write("bl1/dfl.json", result)
     return {"spieler": matched, "auf bundesliga.com": total, "clubs": len(club_slugs)}
 
-
-def _shape(v, depth=0):
-    if depth > 4:
-        return "…"
-    if isinstance(v, dict):
-        return {str(k)[:60]: _shape(x, depth + 1) for k, x in list(v.items())[:40]}
-    if isinstance(v, list):
-        return [_shape(v[0], depth + 1), f"len={len(v)}"] if v else []
-    return v if not isinstance(v, str) else v[:60]
-
-
-def probe_match(data: Path, write) -> dict:
-    """Einmaliger Test: Spielwerte auf der öffentlichen Statistik-Seite eines Spiels."""
-    md_html = _get(f"{SITE}/spieltag/2026-2027/13")
-    links = sorted(set(re.findall(r'(/de/bundesliga/spieltag/2026-2027/13/[a-z0-9\-]+-vs-[a-z0-9\-]+)', md_html)))
-    st = _state(_get("https://www.bundesliga.com" + links[0] + "/stats"))
-    out = {"links": links}
-    for k, v in st.items():
-        k = str(k)
-        if k.startswith("_getDataFromFirebase") and (k.endswith("/stats") or k.endswith("/lineup")):
-            out[k[-80:]] = {"shape": _shape(v), "raw": json.dumps(v, ensure_ascii=False)[:12000]}
-    write("bl1/_blmatch_probe.json", out)
-    return {"keys": list(out)}
