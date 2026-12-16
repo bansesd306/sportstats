@@ -48,8 +48,29 @@ async function load(path, fresh = false) {
   try {
     const r = await fetch(`data/${path}`, { cache: "no-cache" });
     if (!r.ok) throw 0;
-    return (cache[path] = await r.json());
+    const d = await r.json();
+    if (/^\w+\/fotmob\.json$/.test(path)) await refineFm(path.split("/")[0], d);
+    return (cache[path] = d);
   } catch { return null; }
+}
+// FotMob liefert pro-90-Werte nur auf eine Nachkommastelle gerundet (viele Gleichstände).
+// Wo die Zusatzzahl die Saisonsumme ist, rechnen wir genau nach: Summe / Minuten × 90 (Spieler) bzw. Summe / Spiele (Teams).
+const FM_COUNT_P = ["int90", "clear90", "blocks90", "boxTouches90", "saves90", "conceded90"];
+const FM_COUNT_T = ["int", "clear", "saves"];
+async function refineFm(lg, fm) {
+  if (!fm) return;
+  const [pl, ts] = await Promise.all([load(`${lg}/players.json`), load(`${lg}/teamstats.json`)]);
+  const min = Object.fromEntries((pl || []).map((p) => [p.id, p.min]));
+  for (const [id, x] of Object.entries(fm.players || {})) {
+    const m = min[id];
+    if (!m) continue;
+    for (const k of FM_COUNT_P) { const v = x[k]; if (v && typeof v[1] === "number" && Math.abs((v[1] / m) * 90 - v[0]) < 0.11) v[0] = (v[1] / m) * 90; }
+  }
+  for (const [id, x] of Object.entries(fm.teams || {})) {
+    const g = ts?.[id]?.games;
+    if (!g) continue;
+    for (const k of FM_COUNT_T) { const v = x[k]; if (v && typeof v[1] === "number" && Math.abs(v[1] / g - v[0]) < 0.11) v[0] = v[1] / g; }
+  }
 }
 const _merged = new WeakSet();
 // Opta-Werte (FotMob) als eigene Felder am Spieler: [Feld, FotMob-Kürzel, Index (0 = Wert, 1 = Zusatz)]
@@ -106,6 +127,14 @@ const mvFmt = (v) => (!v ? "–" : v >= 1e6 ? (v / 1e6).toLocaleString("de-DE", 
 const dt = (iso, o) => new Date(iso).toLocaleString("de-DE", o);
 const timeStr = (m) => (m.timeValid === false ? "offen" : dt(m.kickoff, { hour: "2-digit", minute: "2-digit" }));
 const dayStr = (m) => dt(m.kickoff, { weekday: "long", day: "numeric", month: "long" });
+// Lesbare Schriftfarbe auf einer Hintergrundfarbe (#rgb oder #rrggbb)
+function txtOn(c) {
+  const m = String(c || "").match(/^#?([0-9a-f]{6}|[0-9a-f]{3})/i);
+  if (!m) return "#fff";
+  let h = m[1]; if (h.length === 3) h = h.split("").map((x) => x + x).join("");
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.35 ? "#08110d" : "#fff";
+}
 const go = (h) => { location.hash = h; };
 const POS_DE = { G: "Torwart", D: "Abwehr", M: "Mittelfeld", F: "Sturm" };
 const POSNAME_DE = { Goalkeeper: "Torwart", Defender: "Verteidiger", Midfielder: "Mittelfeldspieler", Forward: "Stürmer" };
@@ -122,6 +151,13 @@ function route() {
 }
 const DETAIL = new Set(["spiel", "team", "spieler", "vergleich", "rang"]);
 
+let renderSeq = 0;
+// Dateien, die fast jede Seite braucht, im Leerlauf vorladen, damit das nächste Antippen sofort geht
+function prefetch() {
+  const files = ["players.json", "squads.json", "teamstats.json", "derived.json", "fotmob.json", "statshub.json", "forecast.json", "clubs.json", "playerlogs.json", ...(S.lg === "bl1" ? ["dfl.json", "dflm.json"] : [])];
+  const run = () => { const f = files.shift(); if (!f) return; LL(S.lg, f).finally(() => (window.requestIdleCallback || setTimeout)(run)); };
+  (window.requestIdleCallback || setTimeout)(run);
+}
 async function render() {
   const { view, arg } = route();
   const detail = DETAIL.has(view);
@@ -138,7 +174,11 @@ async function render() {
   const fn = cupBlocked ? vCupNoData : { spiele: vSpiele, spiel: vSpiel, tabelle: vTabelle, team: vTeam, spieler: vSpieler, stats: vStats, prognose: vPrognose, news: vNews, mehr: vMehr, vergleich: vVergleich, rang: vRang }[view] || vSpiele;
   const oldSc = $(".mdbar .scroller"), keep = oldSc && v.dataset.view === view ? oldSc.scrollLeft : null;
   const segKeep = v.dataset.view === view ? [...document.querySelectorAll(".seg, .leagues")].map((x) => x.scrollLeft) : [];
-  const html = await fn(arg);
+  // Ladebalken oben, falls das Laden spürbar dauert (erstes Öffnen einer Datei übers Handynetz)
+  const seq = ++renderSeq, slow = setTimeout(() => { if (seq === renderSeq) document.body.classList.add("busy"); }, 120);
+  let html;
+  try { html = await fn(arg); } finally { clearTimeout(slow); if (seq === renderSeq) document.body.classList.remove("busy"); }
+  if (seq !== renderSeq) return; // inzwischen woanders hingetippt
   hideTip();
   v.innerHTML = html; v.dataset.view = view;
   markTips(v);
@@ -155,6 +195,9 @@ async function render() {
     if (l < sc.scrollLeft) sc.scrollLeft = l - 6; else if (rgt > sc.scrollLeft + sc.clientWidth) sc.scrollLeft = rgt - sc.clientWidth + 6;
   }
 }
+let _pref = "";
+const _render = render;
+render = async (...a) => { await _render(...a); if (_pref !== S.lg) { _pref = S.lg; prefetch(); } };
 const setTitle = (t) => { const e = $("#ttl"); if (e) e.innerHTML = t; };
 
 /* ================================================================ Spiele */
@@ -401,7 +444,7 @@ async function preview(m, h, a, colors) {
   const th = der?.teams?.[m.home], ta = der?.teams?.[m.away];
   const form = (t) => (t?.results || []).slice(-5).map((r) => `<i class="${r.res}">${{ W: "S", D: "U", L: "N" }[r.res]}</i>`).join("");
   let out = "";
-  if (p) out += `<div class="h">Prognose</div><div class="card"><div class="probbar"><div style="width:${p[0]}%;background:${colors[0]}">${p[0]}%</div><div style="width:${p[1]}%;background:#56636f;color:#fff">${p[1]}%</div><div style="width:${p[2]}%;background:${colors[1]}">${p[2]}%</div></div>
+  if (p) out += `<div class="h">Prognose</div><div class="card"><div class="probbar"><div style="width:${p[0]}%;background:${colors[0]};color:${txtOn(colors[0])}">${p[0]}%</div><div style="width:${p[1]}%;background:#56636f;color:#fff">${p[1]}%</div><div style="width:${p[2]}%;background:${colors[1]};color:${txtOn(colors[1])}">${p[2]}%</div></div>
     <div class="row small muted" style="justify-content:space-between;margin-top:6px"><span>Sieg ${esc(h.short)}</span><span>Remis</span><span>Sieg ${esc(a.short)}</span></div></div>`;
   out += `<div class="h">Vergleich</div><div class="card tight list">
     <div class="kv"><span class="v" style="width:96px;text-align:left"><span class="form">${form(th)}</span></span><span class="k" style="text-align:center">Form</span><span class="v" style="width:96px"><span class="form">${form(ta)}</span></span></div>
@@ -684,14 +727,15 @@ const TEAM_GROUPS = {
   abwehr: ["Abwehr", [["ga", "Gegentore", 0, true], ["opp_xg", "xG gegen (xGA)", 2, true], ["opp_totalShots", "Schüsse gegen", 0, true], ["opp_shotsOnTarget", "Schüsse aufs Tor gegen", 0, true], ["saves", "Paraden"], ["savePct", "Paradenquote", "%"], ["totalTackles", "Tacklings"], ["tacklePct", "Erfolgreiche Tacklings", "%"], ["interceptions", "Abgefangene Bälle"], ["totalClearance", "Klärungen"]]],
   passen: ["Ballbesitz & Pässe", [["possessionPct", "Ballbesitz Ø", "%"], ["totalPasses", "Pässe"], ["accuratePasses", "Angekommene Pässe"], ["passPct", "Passquote", "%"], ["totalCrosses", "Flanken"], ["crossPct", "Flankenquote", "%"], ["totalLongBalls", "Lange Bälle"], ["longPct", "Quote lange Bälle", "%"]]],
   disziplin: ["Disziplin", [["foulsCommitted", "Fouls", 0, true], ["yellowCards", "Gelbe Karten", 0, true], ["redCards", "Rote Karten", 0, true]]],
-  erwartet: ["Erwartete Werte", [["xpts", "Expected Points (xPts)", 2], ["xgot", "xGOT (aufs Tor)", 2], ["opp_xgot", "xG aufs Tor gegen", 2, true]]],
+  erwartet: ["Erwartete Werte", [["gd", "Tordifferenz"], ["xgd", "xG-Differenz", 2], ["fin", "Tore minus xG (Abschlussstärke)", 2], ["gkd", "xG gegen minus Gegentore (Abwehr/Torwart)", 2], ["xpts", "Expected Points (xPts)", 2], ["xgot", "xGOT (aufs Tor)", 2], ["opp_xgot", "xG aufs Tor gegen", 2, true]]],
 };
 function teamDerived(ts) {
   if (!ts) return null;
   return { ...ts, passPct: ts.totalPasses ? (ts.accuratePasses / ts.totalPasses) * 100 : null, crossPct: ts.totalCrosses ? (ts.accurateCrosses / ts.totalCrosses) * 100 : null,
     tacklePct: ts.totalTackles ? (ts.effectiveTackles / ts.totalTackles) * 100 : null, longPct: ts.totalLongBalls ? (ts.accurateLongBalls / ts.totalLongBalls) * 100 : null,
     sotPct: ts.totalShots ? (ts.shotsOnTarget / ts.totalShots) * 100 : null, conv: ts.totalShots ? (ts.gf / ts.totalShots) * 100 : null,
-    savePct: ts.opp_shotsOnTarget ? (ts.saves / ts.opp_shotsOnTarget) * 100 : null };
+    savePct: ts.opp_shotsOnTarget ? (ts.saves / ts.opp_shotsOnTarget) * 100 : null,
+    gd: (ts.gf || 0) - (ts.ga || 0), xgd: (ts.xg || 0) - (ts.opp_xg || 0), fin: (ts.gf || 0) - (ts.xg || 0), gkd: (ts.opp_xg || 0) - (ts.ga || 0) };
 }
 const AVG_KEYS = new Set(["possessionPct", "passPct", "crossPct", "tacklePct", "longPct", "sotPct", "conv", "savePct"]);
 function rankOf(all, id, key, lowerBetter) {
@@ -784,8 +828,11 @@ async function vTeam(id) {
     const fm = await L("fotmob.json");
     const allVals = `${ts ? `<div class="kpis four">${[["xG", f1(ts.xg), "xg"], ["xG gegen", f1(ts.opp_xg), "opp_xg"], ["xPts", f1(ts.xpts), "xpts"], ["Ballbesitz", Math.round(ts.possessionPct) + "%", "possessionPct"]].map(([l, v, k]) => `<div class="kpi tap"${rkAttr("t", k, id)}><b>${v}</b><span>${l}</span></div>`).join("")}</div>` : ""}
       ${await teamDflKpis(id, mine)}${await teamOpta(id, teams)}`;
-    body = `<div class="kpis four">${[["Platz", row.pos ?? "–", tblGo], ["Punkte", row.pts ?? "–", tblGo], ["Tordifferenz", `<span class="${gd > 0 ? "pos" : gd < 0 ? "neg" : ""}">${sign(gd, 0)}</span>`, rkAttr("t", "gf", id)], ["xG-Differenz", xgd == null ? "–" : `<span class="${xgd > 0 ? "pos" : xgd < 0 ? "neg" : ""}">${sign(xgd)}</span>`, rkAttr("t", "xg", id)]].map(([l, v, a]) => `<div class="kpi tap"${a}><b>${v}</b><span>${l}</span></div>`).join("")}</div>
-      ${ts ? teamProfile(id, all, fm) : ""}
+    const zn = row.pos ? zoneOf(row.pos) : "", ZN = { "z-cl": ["Champions L.", "var(--blue)"], "z-el": ["Europa L.", "var(--orange)"], "z-ecl": ["Conference L.", "#b48cff"], "z-pl": ["Relegation", "var(--amber)"], "z-rel": ["Abstieg", "var(--red)"] }[zn];
+    const cls = (v) => (v > 0 ? "pos" : v < 0 ? "neg" : "");
+    body = `<div class="kpis four big">${[["Platz", row.pos ?? "–", tblGo, ZN ? `color:${ZN[1]}` : "", ZN ? ZN[0] : "Platz"], ["Punkte", row.pts ?? "–", tblGo], ["Tordifferenz", sign(gd, 0), rkAttr("t", "gd", id), "", "Tordiff.", cls(gd)], ["xG-Differenz", xgd == null ? "–" : sign(xgd), rkAttr("t", "xgd", id), "", "xG-Diff.", cls(xgd)]]
+      .map(([l, v, a, st, lab, c]) => `<div class="kpi tap"${a}${ZN && l === "Platz" ? ` style="box-shadow:inset 0 -3px 0 ${ZN[1]}"` : ""}><b class="${c || ""}" style="${st || ""}">${v}</b><span>${lab || l}</span></div>`).join("")}</div>
+      ${ts ? teamProfile(id, all, fm, der, teams, table) : ""}
       ${fold("team-alle", "Alle Werte", "Elo-Kurve, xG, xPts, Laufwerte und Opta-Werte mit Ligaplatz", `<div class="kpis four" style="margin-top:0">${[["Tore", `${row.gf ?? 0}:${row.ga ?? 0}`, rkAttr("t", "gf", id)], ["Elo", e?.elo ?? "–", rkAttr("te", "elo", id)]].map(([l, v, a]) => `<div class="kpi tap"${a}><b>${v}</b><span>${l}</span></div>`).join("")}</div>${allVals}`)}
       ${next ? `<div class="h">Nächstes Spiel</div>${matchCard(next, teams)}` : ""}
       ${last.length ? `<div class="h">Letzte Spiele</div>${last.map((m) => matchCard(m, teams)).join("")}` : ""}
@@ -812,38 +859,51 @@ const TEAM_CHIPS = [["t", "gf", 0, "Tore"], ["t", "xg", 0, "xG"], ["t", "totalSh
   ["tf", "boxTouches", 0, "Strafraumkontakte"], ["t", "possessionPct", 0, "Ballbesitz"], ["t", "passPct", 0, "Passquote"], ["tf", "possWonAtt", 0, "Ballgewinne vorne"],
   ["t", "ga", 0, "wenig Gegentore", "viele Gegentore", true], ["t", "opp_xg", 0, "wenig xG zugelassen", "viel xG zugelassen", true], ["t", "opp_totalShots", 0, "wenig Schüsse zugelassen", "viele Schüsse zugelassen", true],
   ["t", "savePct", 0, "Paradenquote"], ["t", "interceptions", 0, "Abgefangene Bälle"], ["t", "wonCorners", 0, "Ecken"], ["tf", "bcm", 0, "wenig Großchancen vergeben", "viele Großchancen vergeben", true],
-  ["t", "foulsCommitted", 0, "wenig Fouls", "viele Fouls", true]];
+  ["t", "foulsCommitted", 0, "wenig Fouls", "viele Fouls", true],
+  ["t", "fin", 0, "trifft öfter als die xG erwarten", "trifft seltener als die xG erwarten"], ["t", "gkd", 0, "weniger Gegentore als xG gegen", "mehr Gegentore als xG gegen"],
+  ["tv", "ptsLostFromLead", 0, "kaum Führungen verspielt", "viele Punkte nach Führung verspielt", true], ["tv", "ptsFromBehind", 0, "viele Punkte nach Rückstand", "kaum Punkte nach Rückstand"],
+  ["tv", "lateGoals", 0, "viele Tore ab der 80.", "kaum Tore ab der 80."], ["tv", "lateConceded", 0, "kaum Gegentore ab der 80.", "viele Gegentore ab der 80.", true],
+  ["tv", "htLeadWon", 0, "Halbzeitführung fast immer gehalten", "Halbzeitführungen oft nicht gehalten"], ["tv", "homePts", 0, "Heimstärke", "Heimschwäche"], ["tv", "awayPts", 0, "Auswärtsstärke", "Auswärtsschwäche"],
+  ["tv", "form5", 0, "Form der letzten 5 Spiele", "schwache Form zuletzt"], ["tv", "cleanSheets", 0, "oft zu null", "selten zu null"]];
 const TEAM_RADAR = [["t", "gf", 0, "Tore"], ["t", "xg", 0, "xG"], ["t", "totalShots", 0, "Schüsse"], ["tf", "bc", 0, "Groß-chancen"], ["tf", "boxTouches", 0, "Strafraum-kontakte"],
   ["t", "possessionPct", 0, "Ball-besitz"], ["t", "passPct", 0, "Passquote"], ["tf", "possWonAtt", 0, "Ball-gewinne vorne"], ["t", "opp_xg", 0, "wenig xG-gegen", 0, true], ["t", "ga", 0, "wenig Gegen-tore", 0, true]];
-function teamRank(src, k, i, lower, id, all, fm) {
+function teamRank(src, k, i, lower, id, all, fm, der, teams) {
+  if (src === "tv") {
+    if (!der?.teams || !TV[k]) return null;
+    const byName = Object.fromEntries(Object.values(teams || {}).map((t) => [t.name, t.id]));
+    const vals = {}; for (const [name, t] of Object.entries(der.teams)) if (byName[name]) vals[byName[name]] = TV[k][1](t);
+    const v = vals[id]; if (v == null) return null;
+    const arr = Object.values(vals).filter((x) => x != null);
+    return { rk: 1 + arr.filter((x) => (lower ? x < v : x > v)).length, n: arr.length };
+  }
   if (src === "t") { const n = Object.keys(all).length; return all[id]?.[k] == null ? null : { rk: rankOf(all, id, k, lower), n }; }
   const T = fm?.teams || {}, v = T[id]?.[k]?.[i];
   if (v == null) return null;
   const vals = Object.values(T).map((x) => x[k]?.[i]).filter((x) => x != null);
   return { rk: 1 + vals.filter((x) => (lower ? x < v : x > v)).length, n: vals.length };
 }
-function teamProfile(id, all, fm) {
+function teamProfile(id, all, fm, der, teams) {
   const good = [], bad = [];
   for (const [src, k, i, lGood, lBad, lower] of TEAM_CHIPS) {
-    const r = teamRank(src, k, i, lower, id, all, fm);
+    const r = teamRank(src, k, i, lower, id, all, fm, der, teams);
     if (!r) continue;
-    const a = src === "t" ? rkAttr("t", k, id) : rkAttr("tf", k, i, id);
+    const a = src === "tf" ? rkAttr("tf", k, i, id) : rkAttr(src, k, id);
     if (r.rk <= 3) good.push([r.rk, `<span class="chip good tap"${a}><b>${r.rk}.</b>${esc(lGood)}</span>`]);
     else if (r.rk >= r.n - 2) bad.push([r.n - r.rk, `<span class="chip bad tap"${a}><b>${r.rk}.</b>${esc(lBad || lGood)}</span>`]);
   }
-  const chips = (arr) => arr.sort((x, y) => x[0] - y[0]).slice(0, 5).map((x) => x[1]).join("");
+  const chips = (arr, n) => arr.sort((x, y) => x[0] - y[0]).slice(0, n).map((x) => x[1]).join("");
   const radar = TEAM_RADAR.map(([src, k, i, l, , lower]) => {
     const r = teamRank(src, k, i, lower, id, all, fm);
     return r ? { l, pc: Math.round(((r.n - r.rk) / Math.max(1, r.n - 1)) * 100), href: src === "t" ? rkHref("t", k, id) : rkHref("tf", k, i, id) } : null;
   }).filter(Boolean);
-  return `${good.length || bad.length ? `<div class="h">Stärken und Schwächen</div><div class="card"><div class="chips">${chips(good)}${chips(bad)}</div><div class="tiny muted" style="margin-top:8px">Grün: Top 3 der Liga. Rot: unter den letzten 3. Die Zahl ist der Ligaplatz.</div></div>` : ""}
+  return `${good.length || bad.length ? `<div class="h">Stärken und Schwächen</div><div class="card"><div class="chips">${chips(good, 7)}${chips(bad, 5)}</div><div class="tiny muted" style="margin-top:8px">Grün: Top 3 der Liga. Rot: unter den letzten 3. Die Zahl ist der Ligaplatz.</div></div>` : ""}
     ${radar.length >= 5 ? `<div class="h">Profil im Ligavergleich</div><div class="card tight"><div class="pizza">${pizzaSvg(radar)}</div><div class="tiny muted" style="padding:0 14px 12px">Je weiter außen und grüner, desto besser im Vergleich zur Liga (100 = bester Wert, 0 = schlechtester). Tippe auf ein Stück für die Rangliste.</div></div>` : ""}`;
 }
 
 const OPTA_T = [["rating", 0, "FotMob-Bewertung", 2], ["xg", 0, "xG (Opta)", 1], ["xga", 0, "xG gegen (Opta)", 1, true], ["bc", 0, "Großchancen", 0], ["bcm", 0, "Großchancen vergeben", 0, true],
   ["boxTouches", 0, "Ballkontakte im Strafraum", 0], ["accPass", 0, "Angekommene Pässe pro Spiel", 0], ["accPass", 1, "Passquote", "%"],
-  ["longBalls", 1, "Quote lange Bälle", "%"], ["crosses", 1, "Flankenquote", "%"], ["possWonAtt", 0, "Ballgewinne im letzten Drittel pro Spiel", 1], ["int", 0, "Abgefangene Bälle pro Spiel", 1],
-  ["clear", 0, "Klärungen pro Spiel", 1], ["saves", 0, "Paraden pro Spiel", 1], ["fouls", 0, "Fouls pro Spiel", 1, true], ["cleanSheets", 0, "Zu-null-Spiele", 0]];
+  ["longBalls", 1, "Quote lange Bälle", "%"], ["crosses", 1, "Flankenquote", "%"], ["possWonAtt", 0, "Ballgewinne im letzten Drittel pro Spiel", 1], ["int", 0, "Abgefangene Bälle pro Spiel", 2],
+  ["clear", 0, "Klärungen pro Spiel", 2], ["saves", 0, "Paraden pro Spiel", 2], ["fouls", 0, "Fouls pro Spiel", 1, true], ["cleanSheets", 0, "Zu-null-Spiele", 0]];
 async function teamOpta(id, teams) {
   const fm = await L("fotmob.json");
   const mine = fm?.teams?.[id];
@@ -1106,12 +1166,12 @@ async function statshubSection(id, p) {
 /* Opta-Werte aus FotMob (über den Daten-Knopf geladen) */
 const OPTA_P = {
   angriff: ["Opta: Abschluss & Kreativität", [["rating", 0, "FotMob-Bewertung", 2], ["xg", 0, "xG (Opta)", 1], ["xgot", 0, "xGOT (Opta)", 1], ["xa", 0, "xA (Opta)", 1], ["xgxa90", 0, "xG + xA pro 90", 2],
-    ["shots90", 0, "Schüsse pro 90", 1], ["sot90", 1, "Schussgenauigkeit", "%"], ["boxTouches90", 0, "Ballkontakte im Strafraum pro 90", 1], ["chances", 0, "Kreierte Chancen", 0], ["bcc", 0, "Großchancen kreiert", 0], ["bcm", 0, "Großchancen vergeben", 0, true], ["penWon", 0, "Elfmeter herausgeholt", 0]]],
+    ["shots90", 0, "Schüsse pro 90", 1], ["sot90", 1, "Schussgenauigkeit", "%"], ["boxTouches90", 0, "Ballkontakte im Strafraum pro 90", 2], ["chances", 0, "Kreierte Chancen", 0], ["bcc", 0, "Großchancen kreiert", 0], ["bcm", 0, "Großchancen vergeben", 0, true], ["penWon", 0, "Elfmeter herausgeholt", 0]]],
   ball: ["Opta: Ballführung & Passspiel", [["dribbles90", 0, "Erfolgreiche Dribblings pro 90", 1], ["dribbles90", 1, "Dribbling-Erfolgsquote", "%"], ["accPass90", 0, "Angekommene Pässe pro 90", 1], ["accPass90", 1, "Passquote (Opta)", "%"],
     ["longBalls90", 0, "Angekommene lange Bälle pro 90", 1], ["longBalls90", 1, "Quote lange Bälle", "%"]]],
-  defensive: ["Opta: Defensive", [["int90", 0, "Abgefangene Bälle pro 90", 1], ["clear90", 0, "Klärungen pro 90", 1], ["blocks90", 0, "Geblockte Schüsse pro 90", 1], ["possWonAtt90", 0, "Ballgewinne im letzten Drittel pro 90", 1],
+  defensive: ["Opta: Defensive", [["int90", 0, "Abgefangene Bälle pro 90", 2], ["clear90", 0, "Klärungen pro 90", 2], ["blocks90", 0, "Geblockte Schüsse pro 90", 2], ["possWonAtt90", 0, "Ballgewinne im letzten Drittel pro 90", 1],
     ["fouls90", 0, "Fouls pro 90", 1, true], ["penConc", 0, "Elfmeter verursacht", 0, true]]],
-  torwart: ["Opta: Torwart", [["saves90", 0, "Paraden pro 90", 1], ["conceded90", 0, "Gegentore pro 90", 2, true], ["cleanSheets", 0, "Zu-null-Spiele", 0]]],
+  torwart: ["Opta: Torwart", [["saves90", 0, "Paraden pro 90", 2], ["conceded90", 0, "Gegentore pro 90", 2, true], ["cleanSheets", 0, "Zu-null-Spiele", 0]]],
 };
 async function optaSections(id, p, pool, isGK) {
   const fms = S.cmpWorld ? await Promise.all(LEAGUES.map((l) => load(`${l.id}/fotmob.json`))) : [await L("fotmob.json")];
@@ -1331,7 +1391,7 @@ const TEAM_CATS = [["xg", "xG"], ["opp_xg", "xG gegen", true], ["xpts", "xPts"],
   ["opp_totalShots", "Schüsse gegen", true], ["wonCorners", "Ecken"], ["totalTackles", "Tacklings"], ["interceptions", "Abgefangene Bälle"], ["totalClearance", "Klärungen"], ["saves", "Paraden"], ["foulsCommitted", "Fouls"], ["yellowCards", "Gelbe Karten"], ["redCards", "Rote Karten"], ["offsides", "Abseits"]];
 
 const PCT_CATS = new Set(["savePct", "duelPct", "passPct", "o_dribPct", "o_passPct", "o_longPct"]);
-const catFmt = (k, v, dec) => (v == null ? "–" : PCT_CATS.has(k) ? Math.round(v) + "%" : k === "o_rating" ? f2(v) : dec ? f2(v) : ["dist", "speed"].includes(k) || (k.startsWith("o_") && !Number.isInteger(v)) ? f1(v) : int(v));
+const catFmt = (k, v, dec) => (v == null ? "–" : PCT_CATS.has(k) ? Math.round(v) + "%" : k === "o_rating" || ["o_int", "o_clear", "o_block", "o_boxT", "o_saves"].includes(k) ? f2(v) : dec ? f2(v) : ["dist", "speed"].includes(k) || (k.startsWith("o_") && !Number.isInteger(v)) ? f1(v) : int(v));
 // Übersicht: alle Werte nacheinander mit den Top 5
 const OVERVIEW = [
   ["Tore & Abschluss", ["g", "xg", "npxg", "sh", "sot", "o_boxT", "o_bcm"]],
@@ -1458,7 +1518,7 @@ async function vPrognose() {
   return seg + `<div class="h">${fc.nextMd}. Spieltag</div>` + fc.next.map((m) => {
     const h = T(m.home), a = T(m.away), c = teamColors(h, a);
     return `<div class="card"><div class="row small" style="margin-bottom:8px"><div class="row grow" style="gap:6px">${crest(h, "sm")}<b class="ell">${esc(h.short)}</b></div><span class="tiny muted">${dt(m.kickoff, { weekday: "short", hour: "2-digit", minute: "2-digit" })}</span><div class="row grow" style="justify-content:flex-end;gap:6px"><b class="ell">${esc(a.short)}</b>${crest(a, "sm")}</div></div>
-      <div class="probbar"><div style="width:${m.p[0]}%;background:${c[0]}">${m.p[0] >= 12 ? m.p[0] + "%" : ""}</div><div style="width:${m.p[1]}%;background:#56636f;color:#fff">${m.p[1] >= 12 ? m.p[1] + "%" : ""}</div><div style="width:${m.p[2]}%;background:${c[1]}">${m.p[2] >= 12 ? m.p[2] + "%" : ""}</div></div>${(() => { const o = fc2?.next?.find((x) => x.hid === h.id && x.aid === a.id); return o ? `<div class="tiny muted" style="margin-top:6px">Zweitmeinung football-charts: ${o.p[0]} % · ${o.p[1]} % · ${o.p[2]} %</div>` : ""; })()}</div>`;
+      <div class="probbar"><div style="width:${m.p[0]}%;background:${c[0]};color:${txtOn(c[0])}">${m.p[0] >= 12 ? m.p[0] + "%" : ""}</div><div style="width:${m.p[1]}%;background:#56636f;color:#fff">${m.p[1] >= 12 ? m.p[1] + "%" : ""}</div><div style="width:${m.p[2]}%;background:${c[1]};color:${txtOn(c[1])}">${m.p[2] >= 12 ? m.p[2] + "%" : ""}</div></div>${(() => { const o = fc2?.next?.find((x) => x.hid === h.id && x.aid === a.id); return o ? `<div class="tiny muted" style="margin-top:6px">Zweitmeinung football-charts: ${o.p[0]} % · ${o.p[1]} % · ${o.p[2]} %</div>` : ""; })()}</div>`;
   }).join("") + `<p class="note">Sieg / Remis / Niederlage aus der Elo-Stärke beider Teams plus Heimvorteil. Die Zweitmeinung stammt aus dem Modell von football-charts.com (Data by football-charts.com).</p>`;
 }
 function secondOpinion(fc2, teams) {
@@ -1497,7 +1557,7 @@ async function vMehr() {
   return facts + lex + `<div class="h">Datenstand</div><div class="card tight list">${src || `<div class="kv muted">Noch keine Daten</div>`}</div>
     <div class="h">Woher die Daten kommen</div><div class="card small" style="line-height:1.6">Spiele, Aufstellungen, Spielstatistiken, Kader und Schüsse: ESPN.<br>Bundesliga-Laufdaten, offizielles xG und Formationen: bundesliga.com.<br>Schlagzeilen: RSS-Feeds von kicker, Sportschau, 11FREUNDE, BBC und ESPN.<br>xG, xA, xPts: eigenes Modell, trainiert auf 6.400 Schüssen aus StatsBomb Open Data.<br>Marktwerte und Fotos: Transfermarkt-Datensatz von dcaribou (Stand Juni 2026).<br>Zweikämpfe, Kopfballduelle und Tacklings: StatsHub, täglich über Claude abgerufen.<br>Zweitmeinung bei den Prognosen: football-charts.com.<br>Elo, Prognosen, Serien: eigene Berechnung.</div>
     <div class="h">Daten holen (FotMob, Sofascore)</div><a class="card tap" style="display:block" href="upload.html"><b style="color:var(--accent)">GitHub-Schlüssel für den Knopf eintragen →</b><div class="small muted" style="margin-top:4px">Einmalig, damit der Knopf die Daten selbst speichern kann.</div></a><a class="card tap" style="display:block" href="import.html"><b style="color:var(--accent)">Daten holen →</b><div class="small muted" style="margin-top:4px">Lesezeichen, mit dem du Statistikseiten selbst an Statz übergibst.</div></a>
-    <div class="h">Version</div><div class="card small">App-Stand 16.12. 21:30 UTC</div>
+    <div class="h">Version</div><div class="card small">App-Stand 16.12. 23:00 UTC</div>
     <div class="h">Als App installieren</div>${isApp() ? `<div class="card small">✓ Statz läuft als App, ohne Browser-Leiste.</div>` : `${installPrompt ? `<button class="card tap" style="width:100%;text-align:center;font-weight:800;color:var(--accent)" data-install>Statz als App installieren</button>` : ""}<div class="card small" style="line-height:1.6">Dann liegt Statz als eigenes Symbol auf dem Startbildschirm und öffnet sich ohne Chrome-Leiste.<br><b>Android:</b> in Chrome oben rechts auf ⋮ tippen, dann „App installieren“ (oder „Zum Startbildschirm hinzufügen“ → „Installieren“).<br><b>iPhone:</b> in Safari auf Teilen tippen, dann „Zum Home-Bildschirm“.</div>`}`;
 }
 
