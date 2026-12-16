@@ -494,3 +494,10 @@ body.busy::before { opacity: 1; animation: busy 1.1s ease-in-out infinite; }
 .cl.big { width: 24px; height: 24px; margin: 0; vertical-align: middle; }
 .h2hrow .d .cn { display: flex; align-items: center; }
 .h2hrow .d .cn .cl { flex: none; }
+
+/* ---------- Wettbewerbs-Leiste: Europapokal oben, Länder darunter ---------- */
+.leagues.intl { margin-top: 10px; } .leagues.intl + .leagues { margin-top: 6px; }
+.lg { display: inline-flex; align-items: center; gap: 6px; }
+.lg .cl { width: 18px; height: 18px; object-fit: contain; flex: none; }
+.lg .fl { font-size: 14px; line-height: 1; }
+.lgsep { display: none; }

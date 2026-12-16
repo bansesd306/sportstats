@@ -14,8 +14,10 @@ const CUPS = [
   { id: "ucl", name: "Champions League", short: "CL", isCup: true, uefa: true },
   { id: "uel", name: "Europa League", short: "EL", isCup: true, uefa: true },
   { id: "uecl", name: "Conference League", short: "ECL", isCup: true, uefa: true },
-  { id: "dfb", name: "DFB-Pokal", short: "Pokal", isCup: true },
+  { id: "dfb", name: "DFB-Pokal", short: "Pokal", isCup: true, flag: "🇩🇪" },
 ];
+const FLAGS = { bl1: "🇩🇪", pl: "🏴󠁧󠁢󠁥󠁮󠁧󠁿", laliga: "🇪🇸", seriea: "🇮🇹", ligue1: "🇫🇷", dfb: "🇩🇪" };
+let COMP_LOGOS = {};
 const COMPS = [...LEAGUES, ...CUPS];
 const isCup = () => !!league().isCup;
 const TABS = [
@@ -172,7 +174,11 @@ function prefetch() {
   const run = () => { const f = files.shift(); if (!f) return; LL(S.lg, f).finally(() => (window.requestIdleCallback || setTimeout)(run)); };
   (window.requestIdleCallback || setTimeout)(run);
 }
+// Knopf für einen Wettbewerb: Wettbewerbszeichen (falls geladen), Länderflagge, Name
+const lgBtn = (l) => `<button class="lg ${l.id === S.lg ? "on" : ""}" data-lg="${l.id}">${COMP_LOGOS[l.id] ? `<img class="cl" src="${esc(COMP_LOGOS[l.id])}" alt="" onerror="this.remove()">` : ""}${FLAGS[l.id] ? `<span class="fl">${FLAGS[l.id]}</span>` : ""}${l.name}</button>`;
+
 async function render() {
+  if (!COMP_LOGOS._loaded) COMP_LOGOS = { ...((await load("cups/comps.json")) || {}), _loaded: 1 };
   const { view, arg } = route();
   const detail = DETAIL.has(view);
   const tab = detail ? sessionStorage.getItem("tab") || "spiele" : view;
@@ -181,7 +187,8 @@ async function render() {
   $("#top").innerHTML = detail
     ? `<div class="top-row"><button class="back" data-back>${icon('<path d="M15 18l-6-6 6-6"/>')}</button><div class="top-title" id="ttl"></div></div>`
     : `<div class="top-row"><div class="brand"><span class="logo">${icon('<circle cx="12" cy="12" r="9"/><path d="M12 7l4 3-1.5 4.5h-5L8 10z"/>')}</span><span>Stat<b>z</b></span></div><a class="getdata" href="import.html">${icon('<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>')}Daten holen</a></div>
-       <nav class="leagues">${LEAGUES.map((l) => `<button class="lg ${l.id === S.lg ? "on" : ""}" data-lg="${l.id}">${l.name}</button>`).join("")}<span class="lgsep"></span>${CUPS.map((l) => `<button class="lg cupb ${l.id === S.lg ? "on" : ""}" data-lg="${l.id}">${l.name}</button>`).join("")}</nav>`;
+       <nav class="leagues intl">${CUPS.filter((l) => l.uefa).map(lgBtn).join("")}</nav>
+       <nav class="leagues">${["bl1", "dfb", "pl", "laliga", "seriea", "ligue1"].map((id) => lgBtn(COMPS.find((l) => l.id === id))).join("")}</nav>`;
   const v = $("#view");
   if (!v.innerHTML) v.innerHTML = `<div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div>`;
   const cupBlocked = isCup() && ["stats", "prognose", "news", "team", "rang", "vergleich", "spieler"].includes(view);
@@ -1801,7 +1808,7 @@ async function vMehr() {
   return facts + lex + `<div class="h">Datenstand</div><div class="card tight list">${src || `<div class="kv muted">Noch keine Daten</div>`}</div>
     <div class="h">Woher die Daten kommen</div><div class="card small" style="line-height:1.6">Spiele, Aufstellungen, Spielstatistiken, Kader und Schüsse: ESPN.<br>Bundesliga-Laufdaten, offizielles xG und Formationen: bundesliga.com.<br>Schlagzeilen: RSS-Feeds von kicker, Sportschau, 11FREUNDE, BBC und ESPN.<br>xG, xA, xPts: eigenes Modell, trainiert auf 6.400 Schüssen aus StatsBomb Open Data.<br>Marktwerte und Fotos: Transfermarkt-Datensatz von dcaribou (Stand Juni 2026).<br>Zweikämpfe, Kopfballduelle und Tacklings: StatsHub, täglich über Claude abgerufen.<br>Zweitmeinung bei den Prognosen: football-charts.com.<br>Elo, Prognosen, Serien: eigene Berechnung.</div>
     <div class="h">Daten holen (FotMob, Sofascore)</div><a class="card tap" style="display:block" href="upload.html"><b style="color:var(--accent)">GitHub-Schlüssel für den Knopf eintragen →</b><div class="small muted" style="margin-top:4px">Einmalig, damit der Knopf die Daten selbst speichern kann.</div></a><a class="card tap" style="display:block" href="import.html"><b style="color:var(--accent)">Daten holen →</b><div class="small muted" style="margin-top:4px">Lesezeichen, mit dem du Statistikseiten selbst an Statz übergibst.</div></a>
-    <div class="h">Version</div><div class="card small">App-Stand 17.12. 01:20 UTC</div>
+    <div class="h">Version</div><div class="card small">App-Stand 17.12. 01:40 UTC</div>
     <div class="h">Als App installieren</div>${isApp() ? `<div class="card small">✓ Statz läuft als App, ohne Browser-Leiste.</div>` : `${installPrompt ? `<button class="card tap" style="width:100%;text-align:center;font-weight:800;color:var(--accent)" data-install>Statz als App installieren</button>` : ""}<div class="card small" style="line-height:1.6">Dann liegt Statz als eigenes Symbol auf dem Startbildschirm und öffnet sich ohne Chrome-Leiste.<br><b>Android:</b> in Chrome oben rechts auf ⋮ tippen, dann „App installieren“ (oder „Zum Startbildschirm hinzufügen“ → „Installieren“).<br><b>iPhone:</b> in Safari auf Teilen tippen, dann „Zum Home-Bildschirm“.</div>`}`;
 }
 
