@@ -767,8 +767,8 @@ async function vSpieler(id) {
     <div class="small muted" style="margin-top:10px">${bio?.flag ? `<img class="flag" src="${esc(bio.flag)}" alt=""> ` : ""}${esc(p.nat || "")}${p.contract ? ` · Vertrag bis ${dt(p.contract, { month: "2-digit", year: "numeric" })}` : ""}${p.injury ? ` · <span class="neg">${esc(p.injury)}</span>` : ""}</div></div>`;
   const tog = `<div class="row" style="justify-content:space-between;margin:4px 0 0"><span class="small muted">Saison: ${p.apps || 0} Spiele · ${int(p.min)} Minuten</span>
     <div class="toggle">${[[false, "Gesamt"], [true, "Pro 90"]].map(([v, l]) => `<button class="${S.playerP90 === v ? "on" : ""}" data-pp90="${v}">${l}</button>`).join("")}</div></div>
-    <div class="seg" style="margin-top:12px">${[[false, `Vergleich: ${esc(league().name)}`], [true, "Vergleich: Top-5-Ligen"]].map(([v, l]) => `<button class="${S.cmpWorld === v ? "on" : ""}" data-cmpw="${v}">${l}</button>`).join("")}</div>
-    <div class="seg">${[[true, `Nur ${POS_DE[p.pg] ? POS_DE[p.pg] + "-Spieler" : "gleiche Position"}`], [false, "Alle Positionen"]].map(([v, l]) => `<button class="${S.cmpPos === v ? "on" : ""}" data-cmppos="${v}">${l}</button>`).join("")}</div>`;
+    <div class="seg" data-noswipe style="margin-top:12px">${[[false, `Vergleich: ${esc(league().name)}`], [true, "Vergleich: Top-5-Ligen"]].map(([v, l]) => `<button class="${S.cmpWorld === v ? "on" : ""}" data-cmpw="${v}">${l}</button>`).join("")}</div>
+    <div class="seg" data-noswipe>${[[true, `Nur ${POS_DE[p.pg] ? POS_DE[p.pg] + "-Spieler" : "gleiche Position"}`], [false, "Alle Positionen"]].map(([v, l]) => `<button class="${S.cmpPos === v ? "on" : ""}" data-cmppos="${v}">${l}</button>`).join("")}</div>`;
   const hasDfl = p.dist != null && !S.cmpWorld;
   const dflG = hasDfl ? ["zweikampf", "physis"] : [];
   const groups = isGK ? ["torwart", "kreativ", ...dflG, "disziplin", "einsatz"] : ["angriff", "kreativ", ...dflG, "disziplin", "einsatz"];
@@ -1223,7 +1223,7 @@ async function vMehr() {
   return facts + lex + `<div class="h">Datenstand</div><div class="card tight list">${src || `<div class="kv muted">Noch keine Daten</div>`}</div>
     <div class="h">Woher die Daten kommen</div><div class="card small" style="line-height:1.6">Spiele, Aufstellungen, Spielstatistiken, Kader und Schüsse: ESPN.<br>Bundesliga-Laufdaten, offizielles xG und Formationen: bundesliga.com.<br>Schlagzeilen: RSS-Feeds von kicker, Sportschau, 11FREUNDE, BBC und ESPN.<br>xG, xA, xPts: eigenes Modell, trainiert auf 6.400 Schüssen aus StatsBomb Open Data.<br>Marktwerte und Fotos: Transfermarkt-Datensatz von dcaribou (Stand Juni 2026).<br>Zweikämpfe, Kopfballduelle und Tacklings: StatsHub, täglich über Claude abgerufen.<br>Zweitmeinung bei den Prognosen: football-charts.com.<br>Elo, Prognosen, Serien: eigene Berechnung.</div>
     <div class="h">Daten holen (FotMob, Sofascore)</div><a class="card tap" style="display:block" href="upload.html"><b style="color:var(--accent)">GitHub-Schlüssel für den Knopf eintragen →</b><div class="small muted" style="margin-top:4px">Einmalig, damit der Knopf die Daten selbst speichern kann.</div></a><a class="card tap" style="display:block" href="import.html"><b style="color:var(--accent)">Daten holen →</b><div class="small muted" style="margin-top:4px">Lesezeichen, mit dem du Statistikseiten selbst an Statz übergibst.</div></a>
-    <div class="h">Version</div><div class="card small">App-Stand 16.12. 18:30 UTC</div>
+    <div class="h">Version</div><div class="card small">App-Stand 16.12. 18:45 UTC</div>
     <div class="h">Als App installieren</div>${isApp() ? `<div class="card small">✓ Statz läuft als App, ohne Browser-Leiste.</div>` : `${installPrompt ? `<button class="card tap" style="width:100%;text-align:center;font-weight:800;color:var(--accent)" data-install>Statz als App installieren</button>` : ""}<div class="card small" style="line-height:1.6">Dann liegt Statz als eigenes Symbol auf dem Startbildschirm und öffnet sich ohne Chrome-Leiste.<br><b>Android:</b> in Chrome oben rechts auf ⋮ tippen, dann „App installieren“ (oder „Zum Startbildschirm hinzufügen“ → „Installieren“).<br><b>iPhone:</b> in Safari auf Teilen tippen, dann „Zum Home-Bildschirm“.</div>`}`;
 }
 
@@ -1377,6 +1377,49 @@ document.addEventListener("click", (e) => {
   order.forEach(([r]) => tb.appendChild(r));
 });
 
+
+/* ================================================================ Wischen: links/rechts wechselt die Kategorie */
+// Nimmt die Reiterleiste, die über der Wischstelle am nächsten liegt (z. B. Unterreiter vor Hauptreitern).
+// Auf Hauptseiten ohne Reiter wechselt es den unteren Tab. Nicht, wenn man in einer seitlich wischbaren Reihe startet.
+let swipe = null;
+const hScrollable = (el) => {
+  for (; el && el !== document.body; el = el.parentElement) {
+    if (el.tagName === "INPUT" || el.tagName === "SELECT") return true;
+    const ox = getComputedStyle(el).overflowX;
+    if ((ox === "auto" || ox === "scroll") && el.scrollWidth > el.clientWidth + 2) return true;
+  }
+  return false;
+};
+document.addEventListener("touchstart", (e) => {
+  if (e.touches.length !== 1) { swipe = null; return; }
+  const t = e.touches[0];
+  swipe = hScrollable(e.target) || e.target.closest("#tabbar, #top, #tip") ? null : { x: t.clientX, y: t.clientY, t: Date.now() };
+}, { passive: true });
+document.addEventListener("touchend", (e) => {
+  if (!swipe) return;
+  const t = e.changedTouches[0], dx = t.clientX - swipe.x, dy = t.clientY - swipe.y, y0 = swipe.y;
+  swipe = null;
+  if (Math.abs(dx) < 70 || Math.abs(dx) < Math.abs(dy) * 1.8) return;
+  const dir = dx < 0 ? 1 : -1; // nach links wischen = nächste Kategorie
+  const bars = [...document.querySelectorAll("#view .seg:not([data-noswipe]), #view .mdbar")].filter((b) => b.offsetParent && b.querySelector(".on"));
+  let bar = null;
+  for (const b of bars) if (b.getBoundingClientRect().top < y0) bar = b;
+  if (!bar) bar = bars[0];
+  if (bar) {
+    const btns = [...bar.querySelectorAll(bar.classList.contains("mdbar") ? ".scroller .md" : ":scope > button")];
+    const i = btns.findIndex((b) => b.classList.contains("on")), nb = btns[i + dir];
+    if (i < 0 || !nb) return;
+    swipeFx(dir); nb.click(); return;
+  }
+  const { view } = route();
+  if (DETAIL.has(view)) return;
+  const tabs = TABS.map((x) => x[0]), i = tabs.indexOf(view), nt = tabs[i + dir];
+  if (i >= 0 && nt) { swipeFx(dir); go(`#/${S.lg}/${nt}`); }
+}, { passive: true });
+function swipeFx(dir) {
+  const v = $("#view");
+  v.classList.remove("swl", "swr"); void v.offsetWidth; v.classList.add(dir > 0 ? "swl" : "swr");
+}
 /* ================================================================ Events */
 document.addEventListener("click", (e) => {
   const t = e.target.closest("[data-rkp90],[data-rkasc],[data-rkpos],[data-rkworld],[data-cmppos],[data-statjump],[data-statjumpt],[data-newsteam],[data-go],[data-lg],[data-md],[data-tbl],[data-formn],[data-ttab],[data-tgrp],[data-mtab],[data-pp90],[data-cmpw],[data-tview],[data-sp90],[data-skind],[data-ptab],[data-pick],[data-pickplayer],[data-clearpicks],[data-back]");

@@ -374,3 +374,9 @@ body { font-size: 16px; }
 @keyframes spPop { from { transform: scale(.7) rotate(-20deg); } to { transform: none; } }
 #splash.cont .sp-in, #splash.cont .sp-logo { animation: none; }
 @media (prefers-reduced-motion: reduce) { #splash .sp-in, #splash .sp-logo { animation: none; } }
+/* ---------- Wischen zwischen Kategorien ---------- */
+#view.swl { animation: swl .22s ease-out; }
+#view.swr { animation: swr .22s ease-out; }
+@keyframes swl { from { opacity: .4; transform: translateX(28px); } to { opacity: 1; transform: none; } }
+@keyframes swr { from { opacity: .4; transform: translateX(-28px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { #view.swl, #view.swr { animation: none; } }
