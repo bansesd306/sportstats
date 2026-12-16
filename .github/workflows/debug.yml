@@ -1,41 +1,36 @@
 name: Quellen testen
 on: workflow_dispatch
+permissions:
+  contents: write
 jobs:
   d:
     runs-on: ubuntu-latest
     steps:
       - shell: bash {0}
         run: |
-          UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
-          t() { echo "== $1"; curl -s --compressed -m 25 -A "$UA" -o out -w "%{http_code} %{size_download}\n" "$2" || echo timeout; head -c ${3:-300} out | tr '\n' ' '; echo; }
-          t espn-teams "https://site.api.espn.com/apis/site/v2/sports/soccer/ger.1/teams"
-          python3 -c "import json;d=json.load(open('out'));ts=d['sports'][0]['leagues'][0]['teams'];print([(x['team']['id'],x['team']['displayName'],x['team']['logos'][0]['href']) for x in ts[:4]])" || true
-          t espn-scoreboard "https://site.api.espn.com/apis/site/v2/sports/soccer/ger.1/scoreboard?dates=20261213" 200
-          EID=$(python3 -c "import json;print(json.load(open('out'))['events'][0]['id'])" || echo 0); echo "EID=$EID"
-          t espn-summary "https://site.api.espn.com/apis/site/v2/sports/soccer/ger.1/summary?event=$EID" 100
+          mkdir s && cd s
+          B=https://site.api.espn.com/apis/site/v2/sports/soccer/ger.1
+          g() { curl -s --compressed -m 30 -o "$1" "$2"; echo "$1 $(wc -c < $1)"; }
+          g teams.json $B/teams
+          g scoreboard.json "$B/scoreboard"
+          g scoreboard_range.json "$B/scoreboard?dates=20261201-20261231&limit=200"
+          g scoreboard_day.json "$B/scoreboard?dates=20261213"
+          g summary.json "$B/summary?event=401884706"
+          g roster.json "$B/teams/132/roster"
+          g schedule.json "$B/teams/132/schedule"
+          g schedule_fix.json "$B/teams/132/schedule?fixture=true"
+          g standings.json "https://site.api.espn.com/apis/v2/sports/soccer/ger.1/standings"
+          g athlete.json "https://site.web.api.espn.com/apis/common/v3/sports/soccer/ger.1/athletes/$(python3 -c "import json;print(json.load(open('roster.json'))['athletes'][5]['id'])")"
+          curl -s -o /dev/null -w "headshot %{http_code}\n" "https://a.espncdn.com/i/headshots/soccer/players/full/$(python3 -c "import json;print(json.load(open('roster.json'))['athletes'][5]['id'])").png"
+          curl -s -L -o tm_players.csv.gz https://pub-e682421888d945d684bcae8890b0ec20.r2.dev/data/players.csv.gz; gunzip tm_players.csv.gz; head -c 0 /dev/null
           python3 - <<'PY'
-          import json
-          d=json.load(open('out'))
-          print('keys', list(d.keys()))
-          bs=d.get('boxscore',{})
-          for t in bs.get('teams',[])[:1]:
-              print('teamstats', [(s.get('name'),s.get('displayValue')) for s in t.get('statistics',[])])
-          r=d.get('rosters',[])
-          if r:
-              p=r[0]['roster'][0]
-              print('player keys', list(p.keys())); print('player stats', [(s.get('name'),s.get('displayValue')) for s in p.get('stats',[])][:40])
-          print('keyEvents', [(e.get('type',{}).get('text'), e.get('clock',{}).get('displayValue')) for e in d.get('keyEvents',[])][:12])
+          import csv
+          rows=list(csv.DictReader(open('tm_players.csv')))
+          print(rows[0].keys())
+          keep=[r for r in rows if r.get('current_club_domestic_competition_id')=='L1' and r.get('last_season') in ('2025','2026')]
+          w=csv.DictWriter(open('tm_l1.csv','w'),fieldnames=rows[0].keys()); w.writeheader(); w.writerows(keep[:400])
+          print(len(keep))
           PY
-          t espn-roster "https://site.api.espn.com/apis/site/v2/sports/soccer/ger.1/teams/132/roster" 100
-          python3 - <<'PY'
-          import json
-          d=json.load(open('out'))
-          a=d.get('athletes',[])
-          print('n', len(a))
-          if a:
-              p=a[0]; print('keys', list(p.keys())); print('headshot', p.get('headshot')); print(p.get('displayName'), p.get('age'), p.get('position',{}).get('abbreviation'))
-              st=p.get('statistics',{}); print('stats', json.dumps(st)[:800])
-          PY
-          t thesportsdb "https://www.thesportsdb.com/api/v1/json/3/search_all_teams.php?l=German_Bundesliga" 300
-          t wikidata "https://query.wikidata.org/sparql?format=json&query=SELECT%20%3Fp%20WHERE%20%7B%3Fp%20wdt%3AP54%20wd%3AQ15789%7D%20LIMIT%202" 200
-          t tm-r2 "https://pub-e682421888d945d684bcae8890b0ec20.r2.dev/data/players.csv.gz" 20
+          rm tm_players.csv
+          cd .. && git config user.name bot && git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout --orphan samples && git rm -rfq . && mv s/* . && rmdir s && git add -A && git commit -qm samples && git push -f origin samples
