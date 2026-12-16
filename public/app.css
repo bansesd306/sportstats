@@ -246,3 +246,4 @@ body { background: radial-gradient(120% 60% at 50% -10%, #12312a 0%, transparent
 .kpi b { letter-spacing: -.3px; }
 .tbl thead th { color: #7f8f9d; }
 .hero { box-shadow: 0 10px 30px #00000055; }
+.photo.cut { object-fit: contain; object-position: 50% 100%; background: linear-gradient(180deg, #223040, #18212b); }

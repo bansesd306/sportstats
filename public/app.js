@@ -40,7 +40,20 @@ async function load(path, fresh = false) {
     return (cache[path] = await r.json());
   } catch { return null; }
 }
-const L = (f) => load(`${S.lg}/${f}`);
+const _merged = new WeakSet();
+const DFL_KEYS = ["dist", "sprints", "intRuns", "speed", "duelsWon", "duelPct", "aerialWon", "ballActions", "passPct", "crosses"];
+const L = async (f) => {
+  const d = await load(`${S.lg}/${f}`);
+  if (d && (f === "players.json" || f === "squads.json") && !_merged.has(d)) {
+    _merged.add(d);
+    const dfl = await load(`${S.lg}/dfl.json`);
+    if (dfl) {
+      const add = (p) => { const x = dfl[p.id]; if (!x) return; DFL_KEYS.forEach((k) => { if (x[k] != null) p[k] = x[k]; }); if (x.games != null) p.dflGames = x.games; if (x.img) p.dimg = x.img; };
+      if (Array.isArray(d)) d.forEach(add); else Object.values(d).forEach((arr) => (arr || []).forEach(add));
+    }
+  }
+  return d;
+};
 
 async function base() {
   const [teams, mjson, table] = await Promise.all([L("teams.json"), L("matches.json"), L("table.json")]);
@@ -52,8 +65,9 @@ async function base() {
 const crest = (t, cls = "") => (t?.logoDark || t?.logo ? `<img class="crest ${cls}" loading="lazy" src="${esc(t.logoDark || t.logo)}" alt="">` : `<span class="crest ${cls}"></span>`);
 function photo(p, cls = "") {
   const ini = esc((p?.name || "?").split(" ").map((x) => x[0]).slice(0, 2).join(""));
-  return p?.img
-    ? `<img class="photo ${cls}" loading="lazy" referrerpolicy="no-referrer" src="${esc(p.img)}" alt="" onerror="this.outerHTML='<span class=&quot;photo ${cls}&quot;>${ini}</span>'">`
+  const src = p?.dimg || p?.img;
+  return src
+    ? `<img class="photo ${cls}${p.dimg ? " cut" : ""}" loading="lazy" referrerpolicy="no-referrer" src="${esc(src)}" alt="" onerror="this.outerHTML='<span class=&quot;photo ${cls}&quot;>${ini}</span>'">`
     : `<span class="photo ${cls}">${ini}</span>`;
 }
 const mvFmt = (v) => (!v ? "–" : v >= 1e6 ? (v / 1e6).toLocaleString("de-DE", { maximumFractionDigits: 1 }) + " Mio. €" : Math.round(v / 1e3) + " Tsd. €");
@@ -547,9 +561,10 @@ const P_STATS = {
   kreativ: ["Kreativität", [["a", "Vorlagen"], ["xa", "Expected Assists (xA)", 2], ["kp", "Schussvorlagen"], ["ga", "Tore + Vorlagen"], ["xgxa", "xG + xA", 2]]],
   disziplin: ["Zweikampf & Disziplin", [["fs", "Gefoult worden"], ["fc", "Fouls begangen"], ["yc", "Gelbe Karten"], ["rc", "Rote Karten"], ["off", "Abseits"]]],
   torwart: ["Torwart", [["sv", "Paraden"], ["savePct", "Paradenquote", "%"], ["gc", "Gegentore"], ["xgotFaced", "xG aufs Tor gegen", 2], ["gPrevented", "Verhinderte Gegentore", 2], ["cs", "Zu-null-Spiele"], ["sotFaced", "Schüsse aufs Tor gegen"]]],
+  physis: ["Laufen & Zweikämpfe", [["dist", "Laufdistanz (km)", 1], ["intRuns", "Intensive Läufe"], ["sprints", "Sprints"], ["speed", "Top-Speed (km/h)", 1], ["duelsWon", "Gewonnene Zweikämpfe"], ["duelPct", "Zweikampfquote", "%"], ["aerialWon", "Gewonnene Kopfballduelle"], ["ballActions", "Ballaktionen"], ["passPct", "Passquote", "%"], ["crosses", "Flanken"]]],
   einsatz: ["Einsätze", [["apps", "Spiele"], ["starts", "Startelf"], ["min", "Minuten"], ["minPerG", "Minuten pro Tor"]]],
 };
-const NO_P90 = new Set(["min", "apps", "starts", "sotPct", "conv", "savePct", "xgPerShot", "minPerG"]);
+const NO_P90 = new Set(["min", "apps", "starts", "sotPct", "conv", "savePct", "xgPerShot", "minPerG", "speed", "duelPct", "passPct"]);
 function penrich(p) {
   const r = { ...p };
   r.gmxg = (p.g || 0) - (p.xg || 0); r.ga = (p.g || 0) + (p.a || 0); r.xgxa = (p.xg || 0) + (p.xa || 0);
@@ -559,10 +574,11 @@ function penrich(p) {
   r.p90 = p.min ? 90 / p.min : 0; r.pg = posGroup(p.pos);
   return r;
 }
-const pval = (p, k, p90) => (p90 && !NO_P90.has(k) ? (p[k] || 0) * p.p90 : p[k]);
+const ZERO_OK = new Set(["g", "a", "sh", "sot", "xg", "npxg", "xa", "kp", "fs", "fc", "yc", "rc", "off", "sv", "gc", "cs", "boxSh", "headSh", "headG", "penG", "og", "ga", "xgxa", "gmxg"]);
+const pval = (p, k, p90) => { const v = p[k] == null && ZERO_OK.has(k) ? 0 : p[k]; if (v == null) return null; return p90 && !NO_P90.has(k) ? v * p.p90 : v; };
 
 
-const SHORT_L = { g: "Tore", xg: "xG", npxg: "npxG", gmxg: "Tore−xG", sh: "Schüsse", sot: "aufs Tor", sotPct: "Genauigkeit", conv: "Verwertung", boxSh: "im Strafraum", headSh: "Kopfball-schüsse", headG: "Kopfball-tore", penG: "Elfmeter", xgPerShot: "xG/Schuss", a: "Vorlagen", xa: "xA", kp: "Schuss-vorlagen", ga: "Tore+Vorl.", xgxa: "xG+xA", fs: "gefoult", fc: "wenig Fouls", yc: "wenig Gelb", rc: "wenig Rot", off: "wenig Abseits", sv: "Paraden", savePct: "Paraden-quote", gc: "wenig Gegentore", xgotFaced: "xGOT gegen", gPrevented: "verhindert", cs: "zu null", sotFaced: "Schüsse gegen" };
+const SHORT_L = { dist: "Lauf-distanz", intRuns: "intensive Läufe", sprints: "Sprints", speed: "Top-Speed", duelsWon: "Zwei-kämpfe", duelPct: "Zweikampf-quote", aerialWon: "Kopfball-duelle", ballActions: "Ball-aktionen", passPct: "Passquote", crosses: "Flanken", g: "Tore", xg: "xG", npxg: "npxG", gmxg: "Tore−xG", sh: "Schüsse", sot: "aufs Tor", sotPct: "Genauigkeit", conv: "Verwertung", boxSh: "im Strafraum", headSh: "Kopfball-schüsse", headG: "Kopfball-tore", penG: "Elfmeter", xgPerShot: "xG/Schuss", a: "Vorlagen", xa: "xA", kp: "Schuss-vorlagen", ga: "Tore+Vorl.", xgxa: "xG+xA", fs: "gefoult", fc: "wenig Fouls", yc: "wenig Gelb", rc: "wenig Rot", off: "wenig Abseits", sv: "Paraden", savePct: "Paraden-quote", gc: "wenig Gegentore", xgotFaced: "xGOT gegen", gPrevented: "verhindert", cs: "zu null", sotFaced: "Schüsse gegen" };
 const pcColor = (pc) => `hsl(${Math.round(pc * 1.25)},68%,${44 + Math.round(Math.abs(pc - 50) / 50 * 4)}%)`;
 function pizzaSvg(items) {
   const W = 320, C = W / 2, R0 = 16, R = 112, n = items.length, gap = 0.035;
@@ -592,7 +608,7 @@ async function vSpieler(id) {
   for (const [t, sq] of Object.entries(squads || {})) { const f = sq.find((x) => x.id === id); if (f) { bio = f; tid = t; } }
   const raw = (players || []).find((x) => x.id === id);
   if (!raw && !bio) return `<div class="empty">Spieler nicht gefunden.</div>`;
-  const p = penrich({ ...(bio || {}), ...(raw || { min: 0, apps: 0 }), name: bio?.name || raw?.name, pos: bio?.pos || raw?.pos, img: bio?.img || raw?.img, mv: bio?.mv ?? raw?.mv });
+  const p = penrich({ ...(bio || {}), ...(raw || { min: 0, apps: 0 }), name: bio?.name || raw?.name, pos: bio?.pos || raw?.pos, img: bio?.img || raw?.img, dimg: bio?.dimg || raw?.dimg, mv: bio?.mv ?? raw?.mv });
   const teamId = raw?.tid || tid, t = teams[teamId] || {};
   setTitle(esc(p.name));
   const pool = (players || []).map(penrich).filter((x) => x.min >= 450 && x.pg === p.pg);
@@ -606,7 +622,8 @@ async function vSpieler(id) {
     <div class="small muted" style="margin-top:10px">${bio?.flag ? `<img class="flag" src="${esc(bio.flag)}" alt=""> ` : ""}${esc(p.nat || "")}${p.contract ? ` · Vertrag bis ${dt(p.contract, { month: "2-digit", year: "numeric" })}` : ""}${p.injury ? ` · <span class="neg">${esc(p.injury)}</span>` : ""}</div></div>`;
   const tog = `<div class="row" style="justify-content:space-between;margin:4px 0 0"><span class="small muted">Saison: ${p.apps || 0} Spiele · ${int(p.min)} Minuten</span>
     <div class="toggle">${[[false, "Gesamt"], [true, "Pro 90"]].map(([v, l]) => `<button class="${S.playerP90 === v ? "on" : ""}" data-pp90="${v}">${l}</button>`).join("")}</div></div>`;
-  const groups = isGK ? ["torwart", "einsatz", "disziplin", "kreativ"] : ["angriff", "kreativ", "disziplin", "einsatz"];
+  const hasDfl = p.dist != null;
+  const groups = isGK ? ["torwart", ...(hasDfl ? ["physis"] : []), "einsatz", "disziplin", "kreativ"] : ["angriff", "kreativ", ...(hasDfl ? ["physis"] : []), "disziplin", "einsatz"];
   const LOWER = ["gc", "fc", "yc", "rc", "off", "minPerG"];
   const pctOf = (k) => {
     const v = pval(p, k, !NO_P90.has(k));
@@ -622,7 +639,7 @@ async function vSpieler(id) {
     const items = rows.map(([k, l, fmt]) => {
       const v = pval(p, k, S.playerP90);
       if (v == null && !["g", "a", "sh"].includes(k)) return null;
-      const disp = v == null ? "–" : fmt === "%" ? Math.round(v) + "%" : fmt === 2 || (S.playerP90 && !NO_P90.has(k)) ? f2(v) : int(v);
+      const disp = v == null ? "–" : fmt === "%" ? Math.round(v) + "%" : fmt === 2 || (S.playerP90 && !NO_P90.has(k)) ? f2(v) : fmt === 1 ? f1(v) : int(v);
       return { k, l, disp, pc: pctOf(k) };
     }).filter(Boolean);
     const PIZZA_SKIP = new Set(["headG", "penG", "gmxg", "xgotFaced", "sotFaced"]);
@@ -653,6 +670,7 @@ async function vSpieler(id) {
 const LEADER_CATS = [
   ["g", "Tore"], ["a", "Vorlagen"], ["ga", "Tore + Vorlagen"], ["xg", "xG"], ["npxg", "xG ohne Elfmeter"], ["xa", "xA"], ["xgxa", "xG + xA"], ["gmxg", "Tore minus xG"],
   ["sh", "Schüsse"], ["sot", "Schüsse aufs Tor"], ["kp", "Schussvorlagen"], ["boxSh", "Schüsse im Strafraum"], ["headG", "Kopfballtore"], ["fs", "Gefoult worden"], ["fc", "Fouls"], ["yc", "Gelbe Karten"], ["rc", "Rote Karten"], ["off", "Abseits"],
+  ["dist", "Laufdistanz (km)"], ["sprints", "Sprints"], ["intRuns", "Intensive Läufe"], ["speed", "Top-Speed (km/h)"], ["duelsWon", "Gewonnene Zweikämpfe"], ["duelPct", "Zweikampfquote"], ["aerialWon", "Gewonnene Kopfballduelle"], ["ballActions", "Ballaktionen"], ["passPct", "Passquote"],
   ["sv", "Paraden (Torwart)"], ["gPrevented", "Verhinderte Gegentore (Torwart)"], ["cs", "Zu-null-Spiele (Torwart)"], ["savePct", "Paradenquote (Torwart)"], ["min", "Minuten"],
 ];
 const TEAM_CATS = [["xg", "xG"], ["opp_xg", "xG gegen", true], ["xpts", "xPts"], ["gf", "Tore"], ["ga", "Gegentore", true], ["possessionPct", "Ballbesitz"], ["passPct", "Passquote"], ["totalShots", "Schüsse"], ["shotsOnTarget", "Schüsse aufs Tor"],
@@ -693,7 +711,7 @@ async function vStats() {
       const v = pval(p, cat[0], S.statP90);
       return `<div class="li"><span class="dim small" style="width:22px">${i + 1}</span><a class="row grow tap" href="#/${S.lg}/spieler/${p.id}" style="gap:10px;min-width:0">${photo(p)}<span class="grow"><div class="ell" style="font-weight:600;font-size:14px">${esc(p.name)}</div>
         <div class="row tiny muted" style="gap:5px">${crest(teams[p.tid], "sm")}<span class="ell">${esc(teams[p.tid]?.short || "")} · ${int(p.min)}′</span></div><div class="pbar" style="margin-top:5px"><i style="width:${(Math.abs(v || 0) / max) * 100}%;background:var(--accent)"></i></div></span></a>
-        <b class="num" style="width:48px;text-align:right">${cat[0] === "savePct" ? Math.round(v) + "%" : dec ? f2(v) : int(v)}</b><span class="pick ${S.picks.includes(p.id) ? "on" : ""}" data-pick="${p.id}"></span></div>`;
+        <b class="num" style="width:48px;text-align:right">${["savePct", "duelPct", "passPct"].includes(cat[0]) ? Math.round(v) + "%" : dec ? f2(v) : ["dist", "speed"].includes(cat[0]) ? f1(v) : int(v)}</b><span class="pick ${S.picks.includes(p.id) ? "on" : ""}" data-pick="${p.id}"></span></div>`;
     }).join("")}</div>
     <p class="note">Tippe auf einen Spieler für seine Seite. Mit dem Kreis rechts wählst du zwei Spieler für einen Vergleich.</p>
     ${S.picks.length === 2 ? `<button class="fab" data-go="#/${S.lg}/vergleich">Vergleichen</button>` : ""}`;
@@ -800,6 +818,15 @@ const GLOSS = [
   [["paradenquote", "paradenquote (torwart)", "paraden-quote"], "Paradenquote", "Anteil der Schüsse aufs Tor, die der Torwart gehalten hat."],
   [["verhinderte gegentore", "verhinderte gegentore (torwart)", "verhindert"], "Verhinderte Gegentore", "xG der Schüsse aufs Tor, die der Torwart abbekommen hat, minus tatsächliche Gegentore. +3 heißt: Er hat etwa 3 Tore mehr verhindert, als ein Durchschnittstorwart. Negativ: Er hat mehr kassiert als erwartet."],
   [["zu-null-spiele", "zu null", "zu-null-spiele (torwart)"], "Zu-null-Spiele", "Spiele ohne Gegentor, in denen der Torwart (fast) durchgespielt hat."],
+  [["laufdistanz (km)", "lauf-distanz", "laufdistanz"], "Laufdistanz", "Gesamte Strecke, die der Spieler gelaufen ist, gemessen vom offiziellen DFL-Tracking mit Kameras im Stadion. Pro 90 Minuten laufen Feldspieler meist 10 bis 12,5 km. Quelle: bundesliga.com, nur Bundesliga."],
+  [["sprints"], "Sprints", "Läufe mit mehr als 25 km/h, die mindestens eine Sekunde dauern (DFL-Tracking). Quelle: bundesliga.com."],
+  [["intensive läufe"], "Intensive Läufe", "Läufe mit mehr als etwa 20 km/h, also schnelle Läufe inklusive Sprints (DFL-Tracking). Quelle: bundesliga.com."],
+  [["top-speed (km/h)", "top-speed"], "Top-Speed", "Höchste gemessene Geschwindigkeit des Spielers in dieser Saison. Über 35 km/h gilt als sehr schnell."],
+  [["gewonnene zweikämpfe", "zwei-kämpfe"], "Gewonnene Zweikämpfe", "Duelle um den Ball, die der Spieler gewonnen hat: am Boden und in der Luft, offensiv wie defensiv (offizielle DFL-Daten)."],
+  [["zweikampfquote", "zweikampf-quote"], "Zweikampfquote", "Anteil der gewonnenen an allen Zweikämpfen. Über 55 % ist stark, Stürmer liegen oft unter 45 %, weil sie meist mit dem Rücken zum Tor kämpfen."],
+  [["gewonnene kopfballduelle", "kopfball-duelle"], "Gewonnene Kopfballduelle", "Luftduelle, die der Spieler gewonnen hat."],
+  [["ballaktionen", "ball-aktionen"], "Ballaktionen", "Wie oft der Spieler am Ball war: Pässe, Annahmen, Dribblings, Schüsse, Klärungen usw. Zeigt, wie stark jemand ins Spiel eingebunden ist."],
+  [["flanken"], "Flanken", "Hereingaben aus dem Spiel von der Seite in den Strafraum."],
   [["tacklings"], "Tacklings", "Zweikämpfe am Boden, bei denen ein Spieler dem Gegner den Ball abnehmen will."],
   [["erfolgreiche tacklings"], "Erfolgreiche Tacklings", "Anteil der Tacklings, bei denen der Ball gewonnen wurde."],
   [["abgefangene bälle"], "Abgefangene Bälle", "Gegnerische Pässe, die abgefangen wurden (Interceptions)."],
