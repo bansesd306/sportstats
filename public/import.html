@@ -22,7 +22,7 @@
 <main>
   <a href="./">← zurück zu Statz</a>
   <h1>Daten-<b>Knopf</b> einrichten</h1>
-  <p class="muted">Schritt 1 (Test): Der Knopf speichert die Daten der Seite, die du gerade selbst geöffnet hast, als Datei. Die Datei schickst du mir, dann baue ich die automatische Übernahme.</p>
+  <p class="muted">Der Knopf holt auf fotmob.com alle Spieler- und Team-Statistiken der Top-5-Ligen auf einmal und speichert sie als eine Datei. Der eigentliche Code liegt bei Statz, Verbesserungen kommen also automatisch, ohne dass du das Lesezeichen neu anlegen musst.</p>
 
   <h2>Am PC (am einfachsten)</h2>
   <div class="card">
@@ -42,19 +42,19 @@
     <button id="copy">Code kopieren</button>
   </div>
 
-  <h2>2. Seite öffnen und Knopf benutzen</h2>
+  <h2>2. Knopf benutzen (etwa einmal pro Woche)</h2>
   <div class="card">
     <ol>
-      <li>Öffne in Chrome <b>fotmob.com</b> (Webseite, nicht die App) → Bundesliga → <b>Statistiken</b> → bei einem Spielerwert (z. B. „Expected goals“) auf <b>„Mehr“ / alle anzeigen</b>.</li>
-      <li>Tippe oben in die Adresszeile, schreibe <code>statz</code> und wähle das Lesezeichen mit dem Stern aus der Liste.</li>
-      <li>Oben auf der Seite erscheint ein grünes Fenster. Tippe auf <b>„Datei laden“</b> und schick die Datei hier im Chat an Claude.</li>
-      <li>Bitte dasselbe noch einmal auf der Seite eines <b>einzelnen Spiels</b> (Spiel antippen → Reiter „Statistiken“ bzw. „Stats“).</li>
+      <li>Öffne in Chrome irgendeine Seite auf <b>fotmob.com</b> (Webseite, nicht die App).</li>
+      <li>Tippe oben in die Adresszeile, schreibe <code>statz</code> und wähle das Lesezeichen mit dem Stern.</li>
+      <li>Im grünen Fenster zählt Statz die geladenen Listen hoch (dauert 1–2 Minuten, Seite offen lassen).</li>
+      <li>Wenn „Fertig“ steht: <b>„Datei laden“</b> tippen und die Datei an Claude schicken.</li>
     </ol>
   </div>
   <p class="muted">Der Knopf liest nur, was auf der geöffneten Seite ohnehin geladen ist. Er umgeht nichts und sendet nichts von selbst irgendwohin.</p>
 </main>
 <script>
-const CODE = "javascript:(()=>{try{var n=document.getElementById('__NEXT_DATA__');var nd=n?n.textContent:'';var res=performance.getEntriesByType('resource').map(function(e){return e.name}).filter(function(u){return !/\\.(png|jpe?g|webp|svg|gif|woff2?|css|ico)(\\?|$)/i.test(u)});var o={url:location.href,title:document.title,at:new Date().toISOString(),text:document.body.innerText.slice(0,300000),loadedUrls:res.slice(-400),nextDataBytes:nd.length,nextDataHasStats:/\\\"stat\\\"|statName|\\\"rank\\\"/.test(nd)};var t=JSON.stringify(o);var nm='statz-'+location.pathname.replace(/[^a-z0-9]+/gi,'_').slice(0,60)+'.json';var bl=new Blob([t],{type:'application/json'});var old=document.getElementById('statz-box');if(old)old.remove();var d=document.createElement('div');d.id='statz-box';d.style.cssText='position:fixed;z-index:2147483647;left:10px;right:10px;top:10px;background:#0b0f14;color:#fff;border:3px solid #36e2a0;border-radius:14px;padding:14px;font:16px sans-serif;text-align:center';d.innerHTML='<div style=\\'margin-bottom:10px\\'><b>Statz</b>: '+Math.round(t.length/1024)+' KB gelesen, '+res.length+' Datenabrufe gefunden</div>';function mk(l,fn){var b=document.createElement('button');b.textContent=l;b.style.cssText='background:#36e2a0;color:#06231a;border:0;border-radius:10px;padding:12px 16px;margin:4px;font:bold 16px sans-serif';b.onclick=fn;d.appendChild(b);}mk('Datei laden',function(){var a=document.createElement('a');a.href=URL.createObjectURL(bl);a.download=nm;document.body.appendChild(a);a.click();a.remove();});mk('Schlie\\u00dfen',function(){d.remove();});document.body.appendChild(d);}catch(e){alert('Statz: '+e);}})();";
+const CODE = "javascript:(()=>{var u='https://bansesd306.github.io/sportstats/fm.js?'+Date.now();fetch(u).then(function(r){return r.text()}).then(function(t){new Function(t)()}).catch(function(){var s=document.createElement('script');s.src=u;s.onerror=function(){alert('Statz: Knopf-Code konnte nicht geladen werden')};document.body.appendChild(s)})})();";
 document.getElementById("code").value = CODE;
 document.getElementById("drag").href = CODE;
 document.getElementById("copy").onclick = async () => {
