@@ -316,3 +316,14 @@ body { font-size: 16px; }
 .card.news .nm2 { display: flex; align-items: center; gap: 5px; margin-top: 7px; font-size: 12px; color: var(--dim); }
 .card.news .nm2 .crest.sm { width: 16px; height: 16px; }
 .tabbar button { min-width: 0; }
+/* DFL-Spielwerte */
+.dtop { padding: 8px 0; border-bottom: 1px solid var(--line); }
+.dtop:last-child { border-bottom: 0; }
+.dtop .row { gap: 8px; margin-top: 4px; font-size: 14px; }
+.dtop a { color: inherit; }
+.formation { display: block; width: 100%; }
+.dtop2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 4px; }
+.dtop2 > div { display: flex; flex-direction: column; min-width: 0; }
+.dtop2 > div.r { align-items: flex-end; text-align: right; }
+.dtop2 b { font-size: 17px; }
+.dtop2 .ell { font-size: 13.5px; color: var(--muted); max-width: 100%; }

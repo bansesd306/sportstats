@@ -149,7 +149,7 @@ def run(data: Path, write, leagues) -> dict:
             except Exception as e:  # noqa: BLE001 - Feed einzeln überspringen
                 srcs[src] = f"{type(e).__name__}"[:60]
         german = sum(v for v in srcs.values() if isinstance(v, int))
-        if german < 10:
+        if german < 10 or lg != "bl1":
             try:
                 got = _espn(lg)
                 srcs["ESPN"] = len(got)

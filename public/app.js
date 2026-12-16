@@ -181,7 +181,7 @@ function enrichStats(s) {
 function statRow(label, a, b, fmt, lowerBetter, colors) {
   if (a == null && b == null) return "";
   const A = +a || 0, B = +b || 0, tot = A + B || 1;
-  const disp = (v) => (v == null ? "–" : fmt === "%" ? Math.round(v) + "%" : fmt === 2 ? f2(v) : int(v));
+  const disp = (v) => (v == null ? "–" : fmt === "%" ? Math.round(v) + "%" : fmt === 2 ? f2(v) : fmt === 1 ? f1(v) : int(v));
   const better = lowerBetter ? (A < B ? 0 : A > B ? 1 : -1) : A > B ? 0 : A < B ? 1 : -1;
   const wa = fmt === "%" ? A : (A / tot) * 100, wb = fmt === "%" ? B : (B / tot) * 100;
   return `<div class="statrow" style="--hc:${colors[0]};--ac:${colors[1]}"><div class="lbl"><b class="${better === 0 ? "hi" : ""}">${disp(a)}</b><span>${label}</span><b class="${better === 1 ? "hi" : ""}">${disp(b)}</b></div>
@@ -217,6 +217,7 @@ async function vSpiel(id) {
   const m = matches.find((x) => x.id === id);
   if (!m) return `<div class="empty">Spiel nicht gefunden.</div>`;
   const det = m.state !== "pre" ? await L(`m/${id}.json`) : null;
+  const dm = S.lg === "bl1" ? (await L("dflm.json"))?.[id] : null;
   const h = teams[m.hid] || { name: m.home }, a = teams[m.aid] || { name: m.away };
   const colors = teamColors(h, a);
   setTitle(`${esc(h.short || h.name)} – ${esc(a.short || a.name)}`);
@@ -232,7 +233,7 @@ async function vSpiel(id) {
     ${goals.length ? `<div class="scorers"><div>${sc("home")}</div><div>${sc("away")}</div></div>` : ""}
     <div class="meta">${m.md}. Spieltag · ${m.timeValid === false ? "Termin offen" : dt(m.kickoff, { weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}${det?.venue ? " · " + esc(det.venue) : ""}${det?.attendance ? ` · ${int(det.attendance)} Zuschauer` : ""}</div></div>`;
 
-  if (m.state === "pre" || !det) return hero + (await preview(m, h, a, colors));
+  if (m.state === "pre" || !det) return hero + (await preview(m, h, a, colors)) + (dm?.lineup ? await dflLineups(dm, h, a, colors, true) : "");
 
   const tabs = [["info", "Übersicht"], ["stats", "Statistiken"], ["schuesse", "Schüsse & xG"], ["aufstellung", "Aufstellungen"]];
   const seg = `<div class="seg">${tabs.map(([k, l]) => `<button class="${S.matchTab === k ? "on" : ""}" data-mtab="${k}">${l}</button>`).join("")}</div>`;
@@ -240,7 +241,8 @@ async function vSpiel(id) {
   const hs = enrichStats(det.stats.home), as = enrichStats(det.stats.away);
   if (S.matchTab === "stats") {
     body = `<div class="card">${STAT_ROWS.map(([k, l, f]) => statRow(l, hs[k], as[k], f, ["foulsCommitted", "yellowCards", "redCards", "offsides"].includes(k), colors)).join("")}</div>
-      <p class="note">xG = Expected Goals aus unserem eigenen Modell: Jeder Schuss bekommt nach Entfernung, Winkel, Kopfball und Freistoß eine Torwahrscheinlichkeit. xG aufs Tor zählt nur Schüsse, die aufs Tor kamen.</p>`;
+      <p class="note">xG = Expected Goals aus unserem eigenen Modell: Jeder Schuss bekommt nach Entfernung, Winkel, Kopfball und Freistoß eine Torwahrscheinlichkeit. xG aufs Tor zählt nur Schüsse, die aufs Tor kamen.</p>
+      ${await dflMatchStats(dm, h, a, colors)}`;
   } else if (S.matchTab === "schuesse") {
     const shots = det.shots.map((s) => [s.x, s.y, s.xg, s.res[0], s.head, s.side === "home" ? 0 : 1]);
     const list = det.shots.slice().sort((x, y) => (x.min || 0) - (y.min || 0)).map((s) => {
@@ -254,7 +256,7 @@ async function vSpiel(id) {
       ${xgFlow(det, colors, h, a)}
       <div class="h">Alle Schüsse</div><div class="card tight list">${list || `<div class="li muted">Keine Schussdaten</div>`}</div>`;
   } else if (S.matchTab === "aufstellung") {
-    body = ["home", "away"].map((side) => {
+    body = (dm?.lineup ? await dflLineups(dm, h, a, colors, false) : "") + ["home", "away"].map((side) => {
       const t = side === "home" ? h : a, lu = det.lineups[side];
       if (!lu) return "";
       const row = (p) => `<a class="pl tap" href="#/${S.lg}/spieler/${p.id}"><span class="no">${esc(p.no || "")}</span><span class="grow ell">${esc(p.name)}<span class="dim small"> · ${esc(p.pos === "SUB" ? "" : p.pos || "")}</span></span>
@@ -297,6 +299,59 @@ function xgFlow(det, colors, h, a) {
   const grid = [45, 90].map((mm) => `<line x1="${X(mm)}" x2="${X(mm)}" y1="8" y2="${H - 14}" stroke="#ffffff15"/><text x="${X(mm)}" y="${H - 2}" fill="#56636f" font-size="9" text-anchor="middle">${mm}'</text>`).join("");
   return `<div class="h">xG-Verlauf</div><div class="card"><svg viewBox="0 0 ${W} ${H}" class="chart" style="height:auto">${grid}${paths}${goalsDots}</svg>
     <div class="legend"><span><i style="background:${colors[0]}"></i>${esc(h.short)} ${f2(series[0].total)}</span><span><i style="background:${colors[1]}"></i>${esc(a.short)} ${f2(series[1].total)}</span><span>Punkte = Tore</span></div></div>`;
+}
+
+/* Offizielle DFL-Werte je Spiel (bundesliga.com) */
+const DFLM_ROWS = [["XGoals", "xG (offiziell, DFL)", 2], ["distanceCovered", "Laufdistanz (km)", 1], ["sprints", "Sprints"], ["intensiveRuns", "Intensive Läufe"], ["tacklesWon", "Gewonnene Zweikämpfe"]];
+const DFLM_TOP = [["maximumSpeed", "Schnellster Spieler", " km/h", 2], ["totalDistanceCovered", "Meiste Laufkilometer", " km", 1], ["challengesWon", "Meiste gewonnene Zweikämpfe", "", 0], ["shots", "Meiste Schüsse", "", 0]];
+async function dflIdMap() {
+  const dfl = await L("dfl.json");
+  const r = {};
+  for (const [pid, x] of Object.entries(dfl || {})) if (x?.dflId) r[x.dflId] = pid;
+  return r;
+}
+async function dflMatchStats(dm, h, a, colors) {
+  if (!dm?.stats) return "";
+  if (!dm.stats.XGoals && dm.stats.xGoals) dm.stats.XGoals = dm.stats.xGoals;
+  const ids = await dflIdMap();
+  const rows = DFLM_ROWS.map(([k, l, f]) => (dm.stats[k] && (dm.stats[k][0] || dm.stats[k][1]) ? statRow(l, dm.stats[k][0], dm.stats[k][1], f, false, colors) : "")).join("");
+  const nm = (x) => (x ? (ids[x.dfl] ? `<a href="#/${S.lg}/spieler/${ids[x.dfl]}">${esc(x.n)}</a>` : esc(x.n)) : "–");
+  const top = DFLM_TOP.filter(([k]) => dm.top?.[k]?.some((x) => x?.v != null)).map(([k, l, u, d]) => {
+    const [x, y] = dm.top[k];
+    const v = (p) => (p?.v == null ? "" : `<b>${(+p.v).toLocaleString("de-DE", { minimumFractionDigits: d, maximumFractionDigits: d })}${u}</b>`);
+    return `<div class="dtop"><div class="small muted" style="text-align:center">${l}</div><div class="dtop2"><div>${v(x)}<span class="ell">${crest(h, "sm")} ${nm(x)}</span></div><div class="r">${v(y)}<span class="ell">${nm(y)} ${crest(a, "sm")}</span></div></div></div>`;
+  }).join("");
+  if (!rows && !top) return "";
+  return `<div class="h">Offizielle Daten der DFL</div><div class="card">${rows}</div>${top ? `<div class="card">${top}</div>` : ""}
+    <p class="note">Laufdaten, Sprints und das offizielle xG misst die DFL mit Kameras im Stadion (Quelle: bundesliga.com). Unser eigenes xG oben kann davon abweichen.</p>`;
+}
+function formationSvg(lu, color, ids) {
+  const W = 340, H = 250;
+  const dots = lu.xi.filter((p) => p.x != null && p.y != null).map((p) => {
+    const cx = 18 + (p.x / 100) * (W - 36), cy = 14 + (p.y / 100) * (H - 30);
+    const label = esc(String(p.n || "").split(" ").slice(-1)[0]);
+    const inner = `<circle cx="${cx}" cy="${cy}" r="12" fill="${color}" stroke="#fff" stroke-width="1.5"/><text x="${cx}" y="${cy + 4}" text-anchor="middle" font-size="10.5" font-weight="700" fill="#fff">${esc(p.no ?? "")}</text>
+      <text x="${cx}" y="${cy + 25}" text-anchor="middle" font-size="10.5" font-weight="600" fill="#eef2f6">${label}</text>`;
+    return ids[p.dfl] ? `<a href="#/${S.lg}/spieler/${ids[p.dfl]}">${inner}</a>` : inner;
+  }).join("");
+  const pitch = `<rect x="2" y="2" width="${W - 4}" height="${H - 4}" rx="8" fill="#12301f" stroke="#ffffff30"/>
+    <line x1="2" x2="${W - 2}" y1="2" y2="2" stroke="#ffffff40"/><circle cx="${W / 2}" cy="2" r="38" fill="none" stroke="#ffffff25"/>
+    <rect x="${W / 2 - 80}" y="${H - 52}" width="160" height="50" fill="none" stroke="#ffffff25"/><rect x="${W / 2 - 36}" y="${H - 20}" width="72" height="18" fill="none" stroke="#ffffff25"/>`;
+  return `<svg viewBox="0 0 ${W} ${H}" class="chart formation" style="height:auto">${pitch}${dots}</svg>`;
+}
+async function dflLineups(dm, h, a, colors, pre) {
+  const ids = await dflIdMap();
+  const out = ["home", "away"].map((side, i) => {
+    const lu = dm.lineup[side];
+    if (!lu?.xi?.length) return "";
+    const t = side === "home" ? h : a;
+    return `<div class="h">${crest(t, "sm")} ${esc(t.short || t.name)}<span class="grow"></span>${esc(lu.form || "")}</div>
+      <div class="card">${formationSvg(lu, colors[i], ids)}${lu.coach ? `<div class="small muted" style="margin-top:6px">Trainer: ${esc(lu.coach)}</div>` : ""}</div>`;
+  }).join("");
+  if (!out) return "";
+  const isPred = Object.values(dm.lineup).some((x) => x.pred);
+  return (pre ? `<div class="h" style="margin-top:18px">${isPred ? "Voraussichtliche Aufstellungen" : "Aufstellungen"}</div>` : "") + out +
+    `<p class="note">${isPred ? "Voraussichtliche Aufstellung laut bundesliga.com, kann sich bis zum Anpfiff ändern." : "Formation und Positionen laut bundesliga.com."}</p>`;
 }
 
 async function preview(m, h, a, colors) {
@@ -523,6 +578,7 @@ async function vTeam(id) {
     const top = (players || []).filter((p) => p.tid === id).sort((a, b) => (b.g || 0) - (a.g || 0) || (b.xg || 0) - (a.xg || 0)).slice(0, 5);
     body = `<div class="kpis four">${[["Platz", row.pos ?? "–"], ["Punkte", row.pts ?? "–"], ["Tore", `${row.gf ?? 0}:${row.ga ?? 0}`], ["Elo", e?.elo ?? "–"]].map(([l, v]) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join("")}</div>
       ${ts ? `<div class="kpis four">${[["xG", f1(ts.xg)], ["xG gegen", f1(ts.opp_xg)], ["xPts", f1(ts.xpts)], ["Ballbesitz", Math.round(ts.possessionPct) + "%"]].map(([l, v]) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join("")}</div>` : ""}
+      ${await teamDflKpis(id, mine)}
       ${next ? `<div class="h">Nächstes Spiel</div>${matchCard(next, teams)}` : ""}
       ${last.length ? `<div class="h">Letzte Spiele</div>${last.map((m) => matchCard(m, teams)).join("")}` : ""}
       ${top.length ? `<div class="h">Top-Torschützen</div><div class="card tight list">${top.map((p) => `<a class="li tap" href="#/${S.lg}/spieler/${p.id}">${photo(p)}<span class="grow ell" style="font-weight:600">${esc(p.name)}</span><span class="small muted">xG ${f1(p.xg)}</span><b style="width:28px;text-align:right">${p.g || 0}</b></a>`).join("")}</div>` : ""}
@@ -530,6 +586,23 @@ async function vTeam(id) {
         <div class="posdist">${sim.posDist.map((v, i) => `<div><i style="height:${Math.min(100, v * 1.5)}%"></i><span>${i + 1}</span></div>`).join("")}</div><div class="note">Wahrscheinlichkeit für jede Endplatzierung aus 10.000 simulierten Saisons</div></div>` : ""}`;
   }
   return hero + seg + body;
+}
+
+async function teamDflKpis(id, mine) {
+  if (S.lg !== "bl1") return "";
+  const dm = await L("dflm.json");
+  if (!dm) return "";
+  const acc = { km: [], spr: [], kmOpp: [], xg: [] };
+  for (const m of mine) {
+    const st = dm[m.id]?.stats; if (!st?.distanceCovered?.[0]) continue;
+    const i = m.hid === id ? 0 : 1;
+    acc.km.push(st.distanceCovered[i]); acc.kmOpp.push(st.distanceCovered[1 - i]);
+    if (st.sprints) acc.spr.push(st.sprints[i]);
+    const xg = st.XGoals || st.xGoals; if (xg) acc.xg.push(xg[i]);
+  }
+  if (!acc.km.length) return "";
+  const avg = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
+  return `<div class="kpis four">${[["Ø km/Spiel", f1(avg(acc.km))], ["Ø km Gegner", f1(avg(acc.kmOpp))], ["Ø Sprints", int(avg(acc.spr))], ["xG (DFL)", f1(acc.xg.reduce((x, y) => x + y, 0))]].map(([l, v]) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join("")}</div>`;
 }
 
 function vereinHtml(t, c, sq, totalMv) {
@@ -837,9 +910,9 @@ async function vMehr() {
     <span class="muted">Profi-Modelle (Opta, StatsBomb) kennen zusätzlich Torwartposition, Verteidiger im Weg und Art der Vorlage. Unser Modell ist deshalb etwas ungenauer, liegt im Mittel aber nah dran.</span></div>
     <div class="card tight list">${GLOSS.filter(([, t, x]) => x.length > 25).map(([, t, x]) => `<details class="lex"><summary>${esc(t)}</summary><p>${esc(x)}</p></details>`).join("")}</div>`;
   return facts + lex + `<div class="h">Datenstand</div><div class="card tight list">${src || `<div class="kv muted">Noch keine Daten</div>`}</div>
-    <div class="h">Woher die Daten kommen</div><div class="card small" style="line-height:1.6">Spiele, Aufstellungen, Spielstatistiken, Kader und Schüsse: ESPN.<br>xG, xA, xPts: eigenes Modell, trainiert auf 6.400 Schüssen aus StatsBomb Open Data.<br>Marktwerte und Fotos: Transfermarkt-Datensatz von dcaribou (Stand Juni 2026).<br>Elo, Prognosen, Serien: eigene Berechnung.</div>
+    <div class="h">Woher die Daten kommen</div><div class="card small" style="line-height:1.6">Spiele, Aufstellungen, Spielstatistiken, Kader und Schüsse: ESPN.<br>Bundesliga-Laufdaten, offizielles xG und Formationen: bundesliga.com.<br>Schlagzeilen: RSS-Feeds von kicker, Sportschau, 11FREUNDE, BBC und ESPN.<br>xG, xA, xPts: eigenes Modell, trainiert auf 6.400 Schüssen aus StatsBomb Open Data.<br>Marktwerte und Fotos: Transfermarkt-Datensatz von dcaribou (Stand Juni 2026).<br>Elo, Prognosen, Serien: eigene Berechnung.</div>
     <div class="h">Daten-Knopf (FotMob)</div><a class="card tap" style="display:block" href="import.html"><b style="color:var(--accent)">Daten-Knopf einrichten →</b><div class="small muted" style="margin-top:4px">Lesezeichen, mit dem du Statistikseiten selbst an Statz übergibst.</div></a>
-    <div class="h">Version</div><div class="card small">App-Stand 16.12. 06:41 UTC</div>
+    <div class="h">Version</div><div class="card small">App-Stand 16.12. 06:52 UTC</div>
     <div class="h">Als App installieren</div><div class="card small" style="line-height:1.6">iPhone: in Safari auf Teilen tippen, dann „Zum Home-Bildschirm“.<br>Android: in Chrome im Menü „App installieren“.</div>`;
 }
 
