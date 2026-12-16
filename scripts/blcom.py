@@ -16,36 +16,36 @@ def season_slug(season: int) -> str:
     return f"{season}-{season + 1}"
 
 
+def _state(html: str):
+    import json as _j
+    m = re.search(r'<script id="(?:serverApp-state|ng-state)"[^>]*>(.*?)</script>', html, re.S)
+    if not m:
+        return None
+    raw = m.group(1).replace("&q;", '"').replace("&a;", "&").replace("&s;", "'").replace("&l;", "<").replace("&g;", ">")
+    return _j.loads(raw)
+
+
 def probe(season: int, write) -> dict:
+    import json as _j
     out = {}
     r = requests.get(f"{BASE}/spieler/laufdistanz/{season_slug(season)}", headers=UA, timeout=30)
-    out["status"] = r.status_code
     html = r.text
-    out["len"] = len(html)
-    out["links"] = sorted(set(re.findall(r'/de/bundesliga/statistiken/(?:spieler|clubs)/[a-z0-9\-]+', html)))
-    out["ngState"] = bool(re.search(r'<script id="(?:serverApp-state|ng-state)"', html))
-    i = html.find("Laufdistanz")
-    out["snippet"] = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html[i:i + 6000]))[:1500]
-    m = re.search(r'<script id="(?:serverApp-state|ng-state)"[^>]*>(.*?)</script>', html, re.S)
-    out["state"] = None
-    if m:
-        import json as _j
-        raw = m.group(1).replace("&q;", '"').replace("&a;", "&").replace("&s;", "'").replace("&l;", "<").replace("&g;", ">")
-        try:
-            st = _j.loads(raw)
-        except Exception as e:  # noqa: BLE001
-            out["stateErr"] = str(e); st = None
-        found = []
-        def walk(o, path):
-            if isinstance(o, list) and len(o) >= 10 and all(isinstance(x, dict) for x in o[:3]):
-                found.append({"path": path, "n": len(o), "first": _j.dumps(o[0], ensure_ascii=False)[:1500], "last": _j.dumps(o[-1], ensure_ascii=False)[:300]})
-            if isinstance(o, dict):
-                for k, v in o.items(): walk(v, path + "/" + str(k)[:80])
-            elif isinstance(o, list):
-                for i, v in enumerate(o[:3]): walk(v, path + f"[{i}]")
-        if st is not None:
-            walk(st, "")
-            out["topkeys"] = [str(k)[:120] for k in st.keys()] if isinstance(st, dict) else None
-        out["lists"] = found[:15]
+    out["firebase"] = sorted(set(re.findall(r'[a-z0-9\-]+\.firebaseio\.com|[a-z0-9\-]+\.firebasedatabase\.app', html)))[:10]
+    out["scripts"] = re.findall(r'<script[^>]+src="([^"]+)"', html)[:20]
+    st = _state(html) or {}
+    dist = [v for k, v in st.items() if "distanceCovered" in k]
+    out["distN"] = [len(v) if isinstance(v, list) else type(v).__name__ for v in dist]
+    # Spielerseite
+    p = requests.get("https://www.bundesliga.com/de/bundesliga/spieler/santiago-castaneda", headers=UA, timeout=30)
+    out["playerStatus"] = p.status_code
+    ps = _state(p.text) or {}
+    out["playerKeys"] = [str(k)[:140] for k in ps.keys()]
+    for k, v in ps.items():
+        t = _j.dumps(v, ensure_ascii=False)
+        if any(w in t for w in ("distanceCovered", "sprints", "tacklingGames", "Laufdistanz")):
+            out.setdefault("playerHits", []).append({"key": str(k)[:140], "data": t[:2500]})
+    pt = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", p.text))
+    i = pt.find("Laufdistanz")
+    out["playerText"] = pt[max(0, i - 300): i + 1500] if i >= 0 else None
     write("bl_probe.json", out)
-    return {"status": out["status"], "links": len(out["links"]), "ngState": out["ngState"]}
+    return {"firebase": out["firebase"], "player": out["playerStatus"]}
