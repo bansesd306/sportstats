@@ -1,5 +1,5 @@
 // App-Dateien: erst Cache, Daten: immer zuerst Netz (offline: letzter Stand)
-const CACHE = "statz-202612162100";
+const CACHE = "statz-202612162300";
 const SHELL = ["./", "index.html", "app.css", "app.js", "manifest.webmanifest", "icons/icon.svg", "icons/icon-192.png"];
 
 self.addEventListener("install", (e) => {
@@ -13,6 +13,16 @@ self.addEventListener("activate", (e) => {
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== "GET" || url.origin !== location.origin) return;
+  // Große, selten geänderte Datendateien: sofort aus dem Speicher, im Hintergrund auffrischen
+  if (/\/data\/\w+\/(squads|playerlogs|clubs|dfl|dflm|fotmob|statshub|prev|fcharts)\.json$/.test(url.pathname)) {
+    e.respondWith(caches.open(CACHE).then(async (c) => {
+      const hit = await c.match(e.request, { ignoreSearch: true });
+      const net = fetch(e.request, { cache: "no-cache" }).then((r) => { if (r.ok) c.put(e.request, r.clone()); return r; });
+      if (hit) { e.waitUntil(net.catch(() => {})); return hit; }
+      return net;
+    }));
+    return;
+  }
   e.respondWith(
     fetch(e.request, { cache: "no-cache" })
       .then((r) => {

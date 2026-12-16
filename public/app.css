@@ -430,3 +430,12 @@ details.fold .foldin .kpis { margin-left: 0; margin-right: 0; }
 .frow { color: inherit; } .frow .sc { min-width: 46px; }
 .facts .li { align-items: flex-start; font-size: 14.5px; line-height: 1.4; }
 .facts .fi { width: 22px; flex: none; text-align: center; }
+/* Wischen: Seite darf beim Hineingleiten nicht seitlich überstehen (sonst springt die Leiste unten weg) */
+html, body { overflow-x: hidden; overflow-x: clip; }
+#view { touch-action: pan-y pinch-zoom; }
+.seg, .leagues, .mdbar .scroller, .tblwrap, .ovrow { touch-action: pan-x pan-y pinch-zoom; }
+/* Ladebalken */
+body::before { content: ""; position: fixed; top: 0; left: 0; height: 3px; width: 0; z-index: 50; background: var(--accent); box-shadow: 0 0 8px var(--accent); opacity: 0; transition: opacity .2s; pointer-events: none; }
+body.busy::before { opacity: 1; animation: busy 1.1s ease-in-out infinite; }
+@keyframes busy { 0% { left: 0; width: 0; } 50% { left: 15%; width: 55%; } 100% { left: 100%; width: 0; } }
+.tabbar button:active { transform: scale(.94); }
