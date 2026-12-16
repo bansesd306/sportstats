@@ -336,7 +336,12 @@ body { font-size: 16px; }
 .photo.xl { width: 96px; height: 96px; font-size: 30px; border: 2px solid #36e2a0aa; }
 .photo.cut { object-fit: cover; object-position: 50% 8%; background: var(--card2); }
 /* Transfermarkt-Porträts (alle Ligen außer Bundesliga) sind schon eng geschnitten: ganz zeigen statt hineinzoomen */
-img.photo:not(.cut) { object-fit: contain; object-position: 50% 100%; background: #dde2e6; }
+.photo.pw { position: relative; isolation: isolate; }
+.photo.pw::before, .photo.pw::after { content: ""; position: absolute; top: -10%; bottom: -10%; background: var(--ph) 0 0 / 900% auto no-repeat; filter: blur(6px); z-index: -1; }
+.photo.pw::before { left: -10%; right: 50%; }
+.photo.pw::after { right: -10%; left: 50%; background-position: 100% 0; }
+.photo.pw img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; object-position: 50% 100%;
+  -webkit-mask-image: linear-gradient(90deg, transparent 11%, #000 18%, #000 82%, transparent 89%); mask-image: linear-gradient(90deg, transparent 11%, #000 18%, #000 82%, transparent 89%); }
 /* Statistik-Übersicht */
 .card.ov { padding: 10px 14px 6px; }
 .ovh { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; font-size: 15px; }
