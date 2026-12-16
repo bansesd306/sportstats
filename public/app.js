@@ -99,7 +99,7 @@ async function render() {
   $("#tabbar").innerHTML = TABS.map(([k, l, p]) => `<button class="${k === tab ? "on" : ""}" data-go="#/${S.lg}/${k}">${icon(p)}${l}</button>`).join("");
   $("#top").innerHTML = detail
     ? `<div class="top-row"><button class="back" data-back>${icon('<path d="M15 18l-6-6 6-6"/>')}</button><div class="top-title" id="ttl"></div></div>`
-    : `<div class="top-row"><div class="brand"><span class="logo">${icon('<circle cx="12" cy="12" r="9"/><path d="M12 7l4 3-1.5 4.5h-5L8 10z"/>')}</span><span>Stat<b>z</b></span></div></div>
+    : `<div class="top-row"><div class="brand"><span class="logo">${icon('<circle cx="12" cy="12" r="9"/><path d="M12 7l4 3-1.5 4.5h-5L8 10z"/>')}</span><span>Stat<b>z</b></span></div><a class="getdata" href="import.html">${icon('<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>')}Daten holen</a></div>
        <nav class="leagues">${LEAGUES.map((l) => `<button class="lg ${l.id === S.lg ? "on" : ""}" data-lg="${l.id}">${l.name}</button>`).join("")}</nav>`;
   const v = $("#view");
   if (!v.innerHTML) v.innerHTML = `<div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div>`;
@@ -968,8 +968,8 @@ async function vMehr() {
     <div class="card tight list">${GLOSS.filter(([, t, x]) => x.length > 25).map(([, t, x]) => `<details class="lex"><summary>${esc(t)}</summary><p>${esc(x)}</p></details>`).join("")}</div>`;
   return facts + lex + `<div class="h">Datenstand</div><div class="card tight list">${src || `<div class="kv muted">Noch keine Daten</div>`}</div>
     <div class="h">Woher die Daten kommen</div><div class="card small" style="line-height:1.6">Spiele, Aufstellungen, Spielstatistiken, Kader und Schüsse: ESPN.<br>Bundesliga-Laufdaten, offizielles xG und Formationen: bundesliga.com.<br>Schlagzeilen: RSS-Feeds von kicker, Sportschau, 11FREUNDE, BBC und ESPN.<br>xG, xA, xPts: eigenes Modell, trainiert auf 6.400 Schüssen aus StatsBomb Open Data.<br>Marktwerte und Fotos: Transfermarkt-Datensatz von dcaribou (Stand Juni 2026).<br>Elo, Prognosen, Serien: eigene Berechnung.</div>
-    <div class="h">Daten-Knopf (FotMob)</div><a class="card tap" style="display:block" href="upload.html"><b style="color:var(--accent)">GitHub-Schlüssel für den Knopf eintragen →</b><div class="small muted" style="margin-top:4px">Einmalig, damit der Knopf die Daten selbst speichern kann.</div></a><a class="card tap" style="display:block" href="import.html"><b style="color:var(--accent)">Daten-Knopf einrichten →</b><div class="small muted" style="margin-top:4px">Lesezeichen, mit dem du Statistikseiten selbst an Statz übergibst.</div></a>
-    <div class="h">Version</div><div class="card small">App-Stand 16.12. 13:46 UTC</div>
+    <div class="h">Daten holen (FotMob, Sofascore)</div><a class="card tap" style="display:block" href="upload.html"><b style="color:var(--accent)">GitHub-Schlüssel für den Knopf eintragen →</b><div class="small muted" style="margin-top:4px">Einmalig, damit der Knopf die Daten selbst speichern kann.</div></a><a class="card tap" style="display:block" href="import.html"><b style="color:var(--accent)">Daten holen →</b><div class="small muted" style="margin-top:4px">Lesezeichen, mit dem du Statistikseiten selbst an Statz übergibst.</div></a>
+    <div class="h">Version</div><div class="card small">App-Stand 16.12. 13:56 UTC</div>
     <div class="h">Als App installieren</div><div class="card small" style="line-height:1.6">iPhone: in Safari auf Teilen tippen, dann „Zum Home-Bildschirm“.<br>Android: in Chrome im Menü „App installieren“.</div>`;
 }
 

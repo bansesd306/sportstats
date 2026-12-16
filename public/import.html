@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Statz – Daten-Knopf einrichten</title>
+<title>Statz – Daten holen</title>
 <style>
   body { margin: 0; background: #0b0f14; color: #eef2f6; font: 16px/1.55 -apple-system, "Segoe UI", Roboto, sans-serif; }
   main { max-width: 640px; margin: 0 auto; padding: 20px 16px 60px; }
@@ -14,6 +14,7 @@
   textarea { width: 100%; box-sizing: border-box; height: 96px; background: #0b0f14; color: #b9c4ce; border: 1px solid #2e3b46; border-radius: 10px; font: 12px/1.4 ui-monospace, monospace; padding: 10px; }
   button { background: #36e2a0; color: #06231a; border: 0; border-radius: 12px; padding: 12px 18px; font-weight: 800; font-size: 16px; margin-top: 10px; width: 100%; }
   .muted { color: #8696a5; font-size: 14px; }
+  a.big { display: block; background: #36e2a0; color: #06231a; text-decoration: none; text-align: center; font-weight: 800; font-size: 18px; padding: 14px; border-radius: 12px; margin-bottom: 8px; }
   code { background: #1c252f; padding: 1px 6px; border-radius: 6px; }
   a { color: #36e2a0; }
 </style>
@@ -21,9 +22,20 @@
 <body>
 <main>
   <a href="./">← zurück zu Statz</a>
-  <h1>Daten-<b>Knopf</b> einrichten</h1>
-  <p class="muted">Der Knopf holt auf fotmob.com alle Spieler- und Team-Statistiken der Top-5-Ligen auf einmal und speichert sie als eine Datei. Der eigentliche Code liegt bei Statz, Verbesserungen kommen also automatisch, ohne dass du das Lesezeichen neu anlegen musst.</p>
+  <h1>Daten <b>holen</b></h1>
+  <p class="muted">Diese Seiten sperren meine Server, in deinem Browser gehen sie aber. So geht's: Seite öffnen, oben <code>statz</code> eintippen, das Lesezeichen antippen, warten bis „Fertig“ dasteht, dann „An Statz senden“.</p>
+  <div class="card">
+    <a class="big" href="https://www.fotmob.com/de/leagues/54/overview/bundesliga" target="_blank" rel="noopener">FotMob öffnen</a>
+    <div class="muted">Opta-Werte: Bewertung, xG/xA, Dribblings, Passquoten, Großchancen … · zuletzt: <span id="d-fotmob">–</span></div>
+  </div>
+  <div class="card">
+    <a class="big" href="https://www.sofascore.com/de/" target="_blank" rel="noopener">Sofascore öffnen</a>
+    <div class="muted">Zweikämpfe, Luftduelle, Tacklings, Ballgewinne für alle 5 Ligen · zuletzt: <span id="d-sofascore">–</span></div>
+  </div>
+  <div class="card"><a href="upload.html">GitHub-Schlüssel eintragen oder prüfen →</a><div class="muted">Einmalig nötig, damit „An Statz senden“ funktioniert.</div></div>
+  <p class="muted">Etwa einmal pro Woche reicht. Ein Link kann den Knopf leider nicht automatisch starten, das erlauben Browser aus Sicherheitsgründen nicht. Das eine Antippen bleibt also.</p>
 
+  <h2 style="margin-top:34px">Einrichtung (einmalig)</h2>
   <h2>Am PC (am einfachsten)</h2>
   <div class="card">
     <p style="margin:0 0 10px">Lesezeichenleiste einblenden (Strg+Umschalt+B), dann diesen Knopf mit der Maus in die Leiste ziehen:</p>
@@ -56,6 +68,10 @@
 <script>
 const CODE = "javascript:(()=>{var u='https://bansesd306.github.io/sportstats/fm.js?'+Date.now();fetch(u).then(function(r){return r.text()}).then(function(t){new Function(t)()}).catch(function(){var s=document.createElement('script');s.src=u;s.onerror=function(){alert('Statz: Knopf-Code konnte nicht geladen werden')};document.body.appendChild(s)})})();";
 document.getElementById("code").value = CODE;
+(async () => {
+  try { const f = await (await fetch("data/bl1/fotmob.json", { cache: "no-cache" })).json(); if (f.at) document.getElementById("d-fotmob").textContent = new Date(f.at).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }); } catch (e) {}
+  try { const f = await (await fetch("data/bl1/sofascore.json", { cache: "no-cache" })).json(); if (f.at) document.getElementById("d-sofascore").textContent = new Date(f.at).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }); } catch (e) {}
+})();
 document.getElementById("drag").href = CODE;
 document.getElementById("copy").onclick = async () => {
   const b = document.getElementById("copy");

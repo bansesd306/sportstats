@@ -34,7 +34,8 @@
   </div>
 </main>
 <script>
-const REPO = "bansesd306/sportstats", PATH = "inbox/fotmob.json";
+const REPO = "bansesd306/sportstats";
+let PATH = "inbox/fotmob.json";
 const st = document.getElementById("status"), setup = document.getElementById("setup");
 let payload = null;
 const tok = () => localStorage.getItem("statzGhToken");
@@ -52,7 +53,7 @@ async function upload() {
     if (cur.ok) sha = (await cur.json()).sha;
     const b64 = btoa(unescape(encodeURIComponent(payload)));
     const r = await fetch(`https://api.github.com/repos/${REPO}/contents/${PATH}`, { method: "PUT", headers: h,
-      body: JSON.stringify({ message: "FotMob-Daten vom Daten-Knopf", content: b64, sha }) });
+      body: JSON.stringify({ message: "Daten vom Daten-Knopf (" + PATH + ")", content: b64, sha }) });
     if (!r.ok) throw new Error("GitHub antwortet " + r.status + " " + (await r.text()).slice(0, 120));
     show('<span class="ok">✓ Gespeichert!</span><br>In etwa 2–3 Minuten sind die neuen Werte in Statz. Du kannst dieses Fenster schließen.<br><br><a href="./">Zu Statz →</a>');
     payload = null;
@@ -64,8 +65,10 @@ document.getElementById("save").onclick = () => {
   localStorage.setItem("statzGhToken", v); upload();
 };
 addEventListener("message", (e) => {
-  if (!/^https:\/\/(www\.)?fotmob\.com$/.test(e.origin) || typeof e.data !== "string" || !e.data.startsWith('{"v":')) return;
-  payload = e.data; e.source && e.source.postMessage("statz-ok", e.origin); upload();
+  if (!/^https:\/\/(www\.)?(fotmob|sofascore)\.com$/.test(e.origin) || typeof e.data !== "string" || !e.data.startsWith('{"v":')) return;
+  payload = e.data;
+  const m = payload.slice(0, 200).match(/"src":"([a-z]+)"/);
+  PATH = "inbox/" + (m ? m[1] : "fotmob") + ".json"; e.source && e.source.postMessage("statz-ok", e.origin); upload();
 });
 if (window.opener) window.opener.postMessage("statz-ready", "*");
 if (!window.opener && !tok()) { setup.hidden = false; show("Hier kannst du den Schlüssel schon vorab eintragen."); }

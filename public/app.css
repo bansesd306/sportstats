@@ -327,3 +327,5 @@ body { font-size: 16px; }
 .dtop2 > div.r { align-items: flex-end; text-align: right; }
 .dtop2 b { font-size: 17px; }
 .dtop2 .ell { font-size: 13.5px; color: var(--muted); max-width: 100%; }
+.getdata { margin-left: auto; display: flex; align-items: center; gap: 6px; background: #36e2a01f; color: var(--accent); border: 1px solid #36e2a055; border-radius: 999px; padding: 7px 13px; font-weight: 700; font-size: 14px; text-decoration: none; }
+.getdata svg { width: 17px; height: 17px; }

@@ -3,7 +3,7 @@ name: FotMob übernehmen
 on:
   push:
     branches: [main]
-    paths: ["inbox/fotmob.json"]
+    paths: ["inbox/*.json"]
   workflow_dispatch:
 
 permissions:
@@ -21,7 +21,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python scripts/fotmob_import.py inbox/fotmob.json
+      - run: |
+          if [ -f inbox/fotmob.json ]; then python scripts/fotmob_import.py inbox/fotmob.json; fi
+          if [ -f inbox/sofascore.json ] && [ -f scripts/sofascore_import.py ]; then python scripts/sofascore_import.py inbox/sofascore.json; fi
       - name: Speichern
         run: |
           git config user.name "sportstats-bot"

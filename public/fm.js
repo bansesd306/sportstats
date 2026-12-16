@@ -1,4 +1,4 @@
-/* Statz-Daten-Knopf für FotMob.
+/* Statz-Daten-Knopf (FotMob, Sofascore).
    Läuft nur, wenn du ihn selbst auf fotmob.com antippst, in deinem eigenen Browser.
    Holt die Spieler- und Team-Statistiklisten der Top-5-Ligen (dieselben Daten, die die Seite
    beim Durchblättern lädt) und packt sie in eine Datei zum Herunterladen. */
@@ -19,8 +19,73 @@
   btn("Schließen", () => box.remove());
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+  const UP = "https://bansesd306.github.io";
+  const finish = (text, name, summary) => {
+    say(`${summary} Tippe auf „An Statz senden“.`);
+    const blob = new Blob([text], { type: "application/json" });
+    const dl = btn("Datei laden", () => { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); });
+    const send = btn("An Statz senden", () => {
+      const w = window.open(UP + "/sportstats/upload.html", "statzupload");
+      if (!w) { say("Fenster wurde blockiert. Bitte Pop-ups erlauben oder „Datei laden“ nutzen."); return; }
+      const onMsg = (e) => {
+        if (e.origin !== UP) return;
+        if (e.data === "statz-ready") w.postMessage(text, UP);
+        if (e.data === "statz-ok") { removeEventListener("message", onMsg); say("✓ An Statz übergeben. Im neuen Tab siehst du, ob das Speichern geklappt hat."); }
+      };
+      addEventListener("message", onMsg);
+    });
+    box.insertBefore(send, box.children[1]);
+    box.insertBefore(dl, box.children[2]);
+  };
+
+  /* ---------- Sofascore: Zweikämpfe, Tacklings, Ballgewinne usw. für alle 5 Ligen ---------- */
+  if (/sofascore\.com$/.test(location.hostname)) {
+    const SL = [[35, "bl1"], [17, "pl"], [8, "laliga"], [23, "seriea"], [34, "ligue1"]];
+    const GROUPS = ["summary", "attack", "defence", "passing", "goalkeeper"];
+    const slog = [];
+    const sout = { v: 2, src: "sofascore", at: new Date().toISOString(), leagues: {}, log: slog, sample: null };
+    const get = async (u) => { const r = await fetch(u, { credentials: "include", headers: { Accept: "application/json" } }); if (!r.ok) throw new Error("HTTP " + r.status + " " + u.slice(0, 90)); return r.json(); };
+    const flat = (o) => { const r = {}; for (const [k, v] of Object.entries(o || {})) { if (v == null || typeof v !== "object") r[k] = v; } return r; };
+    let n = 0;
+    try {
+      for (const [ut, key] of SL) {
+        say(`Sofascore: ${key} …`);
+        try {
+          const seasons = await get(`/api/v1/unique-tournament/${ut}/seasons`);
+          const sid = seasons.seasons[0].id;
+          const L = (sout.leagues[key] = { ut, sid, players: {} });
+          for (const g of GROUPS) {
+            for (let off = 0, pages = 1, pg = 0; pg < pages && pg < 12; pg++, off += 100) {
+              const js = await get(`/api/v1/unique-tournament/${ut}/season/${sid}/statistics?limit=100&offset=${off}&order=-rating&accumulation=total&group=${g}`);
+              if (!sout.sample) sout.sample = JSON.stringify(js).slice(0, 8000);
+              pages = js.pages || 1;
+              for (const r of js.results || []) {
+                const id = r.player && r.player.id; if (!id) continue;
+                const e = L.players[id] || (L.players[id] = { name: r.player.name, team: r.team && r.team.name, teamId: r.team && r.team.id });
+                Object.assign(e, flat(r));
+              }
+              n++; say(`Sofascore: ${key} (${g}), ${n} Abrufe …`);
+              await sleep(250);
+            }
+          }
+          slog.push(`${key}: ${Object.keys(L.players).length} Spieler`);
+        } catch (e) { slog.push(`${key}: ${e.message || e}`); }
+      }
+      const text = JSON.stringify(sout);
+      const cnt = Object.values(sout.leagues).reduce((s, l) => s + Object.keys(l.players).length, 0);
+      if (!cnt) throw new Error("Keine Spielerwerte gefunden (" + slog.join("; ") + ")");
+      finish(text, "statz-sofascore-" + new Date().toISOString().slice(0, 10) + ".json", `Fertig: ${cnt} Spieler, ${Math.round(text.length / 1024)} KB.`);
+    } catch (e) {
+      say("Fehler: " + (e.message || e));
+      const text = JSON.stringify(sout);
+      btn("Fehlerbericht laden", () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "application/json" })); a.download = "statz-fehler.json"; document.body.appendChild(a); a.click(); a.remove(); });
+    }
+    return;
+  }
+  if (!/fotmob\.com$/.test(location.hostname)) { say("Diese Seite kennt Statz noch nicht. Der Knopf funktioniert auf fotmob.com und sofascore.com."); return; }
+
   const log = [];
-  const out = { v: 2, at: new Date().toISOString(), from: location.href, leagues: {}, log, sample: null };
+  const out = { v: 2, src: "fotmob", at: new Date().toISOString(), from: location.href, leagues: {}, log, sample: null };
   try {
     let build = null;
     try { build = JSON.parse(document.getElementById("__NEXT_DATA__").textContent).buildId; } catch (e) { /* weiter unten */ }
@@ -96,21 +161,7 @@
     const text = JSON.stringify(out);
     const blob = new Blob([text], { type: "application/json" });
     const name = "statz-fotmob-" + new Date().toISOString().slice(0, 10) + ".json";
-    say(`Fertig: ${done - fail} Listen, ${Math.round(text.length / 1024)} KB. Jetzt „Datei laden“ tippen und die Datei an Claude schicken.`);
-    say(`Fertig: ${done - fail} Listen, ${Math.round(text.length / 1024)} KB. Tippe auf „An Statz senden“.`);
-    const dl = btn("Datei laden", () => { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); });
-    const send = btn("An Statz senden", () => {
-      const w = window.open("https://bansesd306.github.io/sportstats/upload.html", "statzupload");
-      if (!w) { say("Fenster wurde blockiert. Bitte Pop-ups für fotmob.com erlauben oder „Datei laden“ nutzen."); return; }
-      const onMsg = (e) => {
-        if (e.origin !== "https://bansesd306.github.io") return;
-        if (e.data === "statz-ready") w.postMessage(text, "https://bansesd306.github.io");
-        if (e.data === "statz-ok") { removeEventListener("message", onMsg); say("✓ An Statz übergeben. Im neuen Tab siehst du, ob das Speichern geklappt hat."); }
-      };
-      addEventListener("message", onMsg);
-    });
-    box.insertBefore(send, box.children[1]);
-    box.insertBefore(dl, box.children[2]);
+    finish(text, name, `Fertig: ${done - fail} Listen, ${Math.round(text.length / 1024)} KB.`);
   } catch (e) {
     say("Fehler: " + (e.message || e));
     const text = JSON.stringify(out);
