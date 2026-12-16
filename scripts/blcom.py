@@ -157,3 +157,29 @@ def run(data: Path, write) -> dict:
     result["_updated"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
     write("bl1/dfl.json", result)
     return {"spieler": matched, "auf bundesliga.com": total, "clubs": len(club_slugs)}
+
+
+def probe_match(data: Path, write) -> dict:
+    """Einmaliger Test: Welche Spielwerte stehen auf einer öffentlichen Spielseite?"""
+    md_html = _get(f"{SITE}/spieltag/2026-2027/14")
+    links = sorted(set(re.findall(r'(/de/bundesliga/spieltag/2026-2027/14/[a-z0-9\-]+(?:/[a-z\-]+)?)', md_html)))
+    out = {"links": links[:30]}
+    if links:
+        base_link = links[0].rsplit("/", 1)[0] if links[0].count("/") > 6 else links[0]
+        for sub in ("", "/stats", "/statistiken", "/aufstellung", "/spielbericht"):
+            url = "https://www.bundesliga.com" + base_link + sub
+            try:
+                st = _state(_get(url))
+            except Exception as e:  # noqa: BLE001
+                out[sub or "/"] = f"{type(e).__name__}: {e}"[:150]
+                continue
+            info = {"keys": [str(k)[:160] for k in list(st)[:60]]}
+            raw = json.dumps(st, ensure_ascii=False)
+            info["bytes"] = len(raw)
+            for word in ("distance", "sprints", "intensiveRuns", "tacklingGames", "possession", "xG", "expectedGoals"):
+                i = raw.find(word)
+                info[word] = raw[max(0, i - 150): i + 250] if i >= 0 else None
+            out[sub or "/"] = info
+            time.sleep(1)
+    write("bl1/_blmatch_probe.json", out)
+    return {"links": len(links)}
