@@ -141,6 +141,13 @@ function route() {
 }
 const DETAIL = new Set(["spiel", "team", "spieler", "vergleich", "rang"]);
 
+let renderSeq = 0;
+// Dateien, die fast jede Seite braucht, im Leerlauf vorladen, damit das nächste Antippen sofort geht
+function prefetch() {
+  const files = ["players.json", "squads.json", "teamstats.json", "derived.json", "fotmob.json", "statshub.json", "forecast.json", "clubs.json", "playerlogs.json", ...(S.lg === "bl1" ? ["dfl.json", "dflm.json"] : [])];
+  const run = () => { const f = files.shift(); if (!f) return; LL(S.lg, f).finally(() => (window.requestIdleCallback || setTimeout)(run)); };
+  (window.requestIdleCallback || setTimeout)(run);
+}
 async function render() {
   const { view, arg } = route();
   const detail = DETAIL.has(view);
@@ -156,7 +163,11 @@ async function render() {
   const fn = { spiele: vSpiele, spiel: vSpiel, tabelle: vTabelle, team: vTeam, spieler: vSpieler, stats: vStats, prognose: vPrognose, news: vNews, mehr: vMehr, vergleich: vVergleich, rang: vRang }[view] || vSpiele;
   const oldSc = $(".mdbar .scroller"), keep = oldSc && v.dataset.view === view ? oldSc.scrollLeft : null;
   const segKeep = v.dataset.view === view ? [...document.querySelectorAll(".seg, .leagues")].map((x) => x.scrollLeft) : [];
-  const html = await fn(arg);
+  // Ladebalken oben, falls das Laden spürbar dauert (erstes Öffnen einer Datei übers Handynetz)
+  const seq = ++renderSeq, slow = setTimeout(() => { if (seq === renderSeq) document.body.classList.add("busy"); }, 120);
+  let html;
+  try { html = await fn(arg); } finally { clearTimeout(slow); if (seq === renderSeq) document.body.classList.remove("busy"); }
+  if (seq !== renderSeq) return; // inzwischen woanders hingetippt
   hideTip();
   v.innerHTML = html; v.dataset.view = view;
   markTips(v);
@@ -173,6 +184,9 @@ async function render() {
     if (l < sc.scrollLeft) sc.scrollLeft = l - 6; else if (rgt > sc.scrollLeft + sc.clientWidth) sc.scrollLeft = rgt - sc.clientWidth + 6;
   }
 }
+let _pref = "";
+const _render = render;
+render = async (...a) => { await _render(...a); if (_pref !== S.lg) { _pref = S.lg; prefetch(); } };
 const setTitle = (t) => { const e = $("#ttl"); if (e) e.innerHTML = t; };
 
 /* ================================================================ Spiele */
@@ -1363,7 +1377,7 @@ async function vMehr() {
   return facts + lex + `<div class="h">Datenstand</div><div class="card tight list">${src || `<div class="kv muted">Noch keine Daten</div>`}</div>
     <div class="h">Woher die Daten kommen</div><div class="card small" style="line-height:1.6">Spiele, Aufstellungen, Spielstatistiken, Kader und Schüsse: ESPN.<br>Bundesliga-Laufdaten, offizielles xG und Formationen: bundesliga.com.<br>Schlagzeilen: RSS-Feeds von kicker, Sportschau, 11FREUNDE, BBC und ESPN.<br>xG, xA, xPts: eigenes Modell, trainiert auf 6.400 Schüssen aus StatsBomb Open Data.<br>Marktwerte und Fotos: Transfermarkt-Datensatz von dcaribou (Stand Juni 2026).<br>Zweikämpfe, Kopfballduelle und Tacklings: StatsHub, täglich über Claude abgerufen.<br>Zweitmeinung bei den Prognosen: football-charts.com.<br>Elo, Prognosen, Serien: eigene Berechnung.</div>
     <div class="h">Daten holen (FotMob, Sofascore)</div><a class="card tap" style="display:block" href="upload.html"><b style="color:var(--accent)">GitHub-Schlüssel für den Knopf eintragen →</b><div class="small muted" style="margin-top:4px">Einmalig, damit der Knopf die Daten selbst speichern kann.</div></a><a class="card tap" style="display:block" href="import.html"><b style="color:var(--accent)">Daten holen →</b><div class="small muted" style="margin-top:4px">Lesezeichen, mit dem du Statistikseiten selbst an Statz übergibst.</div></a>
-    <div class="h">Version</div><div class="card small">App-Stand 16.12. 21:30 UTC</div>
+    <div class="h">Version</div><div class="card small">App-Stand 16.12. 22:00 UTC</div>
     <div class="h">Als App installieren</div>${isApp() ? `<div class="card small">✓ Statz läuft als App, ohne Browser-Leiste.</div>` : `${installPrompt ? `<button class="card tap" style="width:100%;text-align:center;font-weight:800;color:var(--accent)" data-install>Statz als App installieren</button>` : ""}<div class="card small" style="line-height:1.6">Dann liegt Statz als eigenes Symbol auf dem Startbildschirm und öffnet sich ohne Chrome-Leiste.<br><b>Android:</b> in Chrome oben rechts auf ⋮ tippen, dann „App installieren“ (oder „Zum Startbildschirm hinzufügen“ → „Installieren“).<br><b>iPhone:</b> in Safari auf Teilen tippen, dann „Zum Home-Bildschirm“.</div>`}`;
 }
 
