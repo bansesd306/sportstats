@@ -13,6 +13,7 @@ const TABS = [
   ["tabelle", "Tabelle", '<path d="M4 5h16M4 10h16M4 15h16M4 20h10"/>'],
   ["stats", "Statistiken", '<path d="M5 20V11M12 20V4M19 20v-6"/>'],
   ["prognose", "Prognosen", '<path d="M3 17l5-5 4 4 8-9M15 7h5v5"/>'],
+  ["news", "News", '<path d="M4 5h13v14H6a2 2 0 0 1-2-2zM17 9h3v8a2 2 0 0 1-2 2M8 9h5M8 13h5M8 16h3"/>'],
   ["mehr", "Mehr", '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>'],
 ];
 const icon = (p) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
@@ -102,7 +103,7 @@ async function render() {
        <nav class="leagues">${LEAGUES.map((l) => `<button class="lg ${l.id === S.lg ? "on" : ""}" data-lg="${l.id}">${l.name}</button>`).join("")}</nav>`;
   const v = $("#view");
   if (!v.innerHTML) v.innerHTML = `<div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div>`;
-  const fn = { spiele: vSpiele, spiel: vSpiel, tabelle: vTabelle, team: vTeam, spieler: vSpieler, stats: vStats, prognose: vPrognose, mehr: vMehr, vergleich: vVergleich }[view] || vSpiele;
+  const fn = { spiele: vSpiele, spiel: vSpiel, tabelle: vTabelle, team: vTeam, spieler: vSpieler, stats: vStats, prognose: vPrognose, news: vNews, mehr: vMehr, vergleich: vVergleich }[view] || vSpiele;
   const oldSc = $(".mdbar .scroller"), keep = oldSc && v.dataset.view === view ? oldSc.scrollLeft : null;
   const segKeep = v.dataset.view === view ? [...document.querySelectorAll(".seg, .leagues")].map((x) => x.scrollLeft) : [];
   const html = await fn(arg);
@@ -458,7 +459,7 @@ async function vTeam(id) {
   const totalMv = sq.reduce((s, p) => s + (p.mv || 0), 0);
   const hero = `<div class="hero" style="--c1:${t.color}66;--c2:${t.alt}22"><div class="row" style="gap:14px">${crest(t, "lg2")}<div class="grow"><div style="font-size:21px;font-weight:800;line-height:1.15">${esc(t.name)}</div>
     <div class="muted small" style="margin-top:3px">${row.pos ? `${row.pos}. Platz · ${row.pts} Punkte` : ""}${e ? ` · Elo ${e.elo}` : ""}</div><div style="margin-top:6px">${formHtml(row.res)}</div></div></div></div>`;
-  const tabs = [["uebersicht", "Übersicht"], ["stats", "Statistiken"], ["kader", `Kader${sq.length ? " (" + sq.length + ")" : ""}`], ["spiele", "Spiele"], ["verlauf", "Serien & Verlauf"], ["verein", "Verein & Stadion"]];
+  const tabs = [["uebersicht", "Übersicht"], ["stats", "Statistiken"], ["kader", `Kader${sq.length ? " (" + sq.length + ")" : ""}`], ["spiele", "Spiele"], ["verlauf", "Serien & Verlauf"], ["verein", "Verein & Stadion"], ["news", "News"]];
   const seg = `<div class="seg">${tabs.map(([k, l]) => `<button class="${S.teamTab === k ? "on" : ""}" data-ttab="${k}">${l}</button>`).join("")}</div>`;
   const mine = matches.filter((m) => m.hid === id || m.aid === id).sort((a, b) => a.kickoff.localeCompare(b.kickoff));
   let body = "";
@@ -512,6 +513,10 @@ async function vTeam(id) {
     body = d ? teamVerlauf(d, der) : `<div class="empty">Noch keine Daten.</div>`;
   } else if (S.teamTab === "verein") {
     body = vereinHtml(t, clubs?.[id], sq, totalMv);
+  } else if (S.teamTab === "news") {
+    const nj = await L("news.json");
+    const its = (nj?.items || []).filter((x) => (x.teams || []).includes(id));
+    body = its.length ? newsList(its, teams) : `<div class="empty">Gerade keine Schlagzeilen zu ${esc(t.short || t.name)}.</div>`;
   } else {
     const next = mine.find((m) => m.state !== "post");
     const last = mine.filter((m) => m.finished).slice(-3).reverse();
@@ -821,7 +826,7 @@ async function vMehr() {
     <div class="kpis">${[["Tore/Spiel", f.perGame], ["Heimsiege", f.homeWin + "%"], ["Remis", f.draw + "%"], ["Auswärtssiege", f.awayWin + "%"], ["Elfmetertore", f.pens], ["Eigentore", f.ownGoals]].map(([l, v]) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join("")}</div>
     ${f.goalsBy.some((x) => x) ? `<div class="card"><div class="small muted">Wann fallen die Tore?</div>${buckets(f.goalsBy, null, der.buckets)}</div>` : ""}
     <div class="card tight list">${[["Häufigste Ergebnisse", f.commonScores.map(([s, n]) => `${s} (${n}×)`).join(", ")], ["Torreichstes Spiel", `${esc(f.highest.home)} ${f.highest.score} ${esc(f.highest.away)}`], ["Torlose Spiele", f.zeroZero], ["Tore ab der 80. Minute", f.lateGoals]].map(([k, v]) => `<div class="kv"><span class="k">${k}</span><span class="v small" style="max-width:55%">${v}</span></div>`).join("")}</div>` : "";
-  const names = { espn: "Volllauf (alle Daten)", espn_live: "Live-Update", elo: "Elo-Berechnung", derive: "Eigene Statistiken" };
+  const names = { espn: "Volllauf (alle Daten)", espn_live: "Live-Update", elo: "Elo-Berechnung", derive: "Eigene Statistiken", news: "Schlagzeilen", blcom: "DFL-Laufdaten", clubinfo: "Vereinsinfos" };
   const src = Object.entries(status?.sources || {}).map(([k, v]) => `<div class="kv"><span>${v.ok ? "🟢" : "🔴"}</span><span class="k">${esc(names[k] || k)}</span>
     <span class="v small muted">${v.ok ? dt(v.updated, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : esc(v.error || "Fehler")}</span></div>`).join("");
   const lex = `<div class="h" id="lexikon">Lexikon</div>
@@ -834,8 +839,33 @@ async function vMehr() {
   return facts + lex + `<div class="h">Datenstand</div><div class="card tight list">${src || `<div class="kv muted">Noch keine Daten</div>`}</div>
     <div class="h">Woher die Daten kommen</div><div class="card small" style="line-height:1.6">Spiele, Aufstellungen, Spielstatistiken, Kader und Schüsse: ESPN.<br>xG, xA, xPts: eigenes Modell, trainiert auf 6.400 Schüssen aus StatsBomb Open Data.<br>Marktwerte und Fotos: Transfermarkt-Datensatz von dcaribou (Stand Juni 2026).<br>Elo, Prognosen, Serien: eigene Berechnung.</div>
     <div class="h">Daten-Knopf (FotMob)</div><a class="card tap" style="display:block" href="import.html"><b style="color:var(--accent)">Daten-Knopf einrichten →</b><div class="small muted" style="margin-top:4px">Lesezeichen, mit dem du Statistikseiten selbst an Statz übergibst.</div></a>
-    <div class="h">Version</div><div class="card small">App-Stand 16.12. 06:31 UTC</div>
+    <div class="h">Version</div><div class="card small">App-Stand 16.12. 06:41 UTC</div>
     <div class="h">Als App installieren</div><div class="card small" style="line-height:1.6">iPhone: in Safari auf Teilen tippen, dann „Zum Home-Bildschirm“.<br>Android: in Chrome im Menü „App installieren“.</div>`;
+}
+
+/* ================================================================ News */
+const ago = (iso) => {
+  if (!iso) return "";
+  const m = Math.round((Date.now() - new Date(iso)) / 60000);
+  return m < 60 ? `vor ${Math.max(1, m)} Min.` : m < 1440 ? `vor ${Math.round(m / 60)} Std.` : m < 2880 ? "gestern" : dt(iso, { day: "2-digit", month: "2-digit" });
+};
+function newsList(items, teams) {
+  return items.map((x) => `<a class="card news tap" href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">
+    ${x.img ? `<img class="nimg" loading="lazy" referrerpolicy="no-referrer" src="${esc(x.img)}" alt="" onerror="this.remove()">` : ""}
+    <div class="grow"><div class="nt">${esc(x.t)}</div>${x.d ? `<div class="nd">${esc(x.d)}</div>` : ""}
+    <div class="nm2">${(x.teams || []).slice(0, 3).map((tid) => crest(teams[tid], "sm")).join("")}<span>${esc(x.src)} · ${ago(x.at)}</span></div></div></a>`).join("");
+}
+async function vNews() {
+  const [{ teams }, nj] = await Promise.all([base(), L("news.json")]);
+  const items = nj?.items || [];
+  if (!items.length) return `<div class="empty">Noch keine Schlagzeilen geladen.</div>`;
+  const counts = {};
+  items.forEach((x) => (x.teams || []).forEach((t) => (counts[t] = (counts[t] || 0) + 1)));
+  const tids = Object.keys(teams).filter((t) => counts[t]).sort((a, b) => counts[b] - counts[a]);
+  if (S.newsTeam && !teams[S.newsTeam]) S.newsTeam = "";
+  const seg = `<div class="seg"><button class="${!S.newsTeam ? "on" : ""}" data-newsteam="">Alle</button>${tids.map((t) => `<button class="${S.newsTeam === t ? "on" : ""}" data-newsteam="${t}">${esc(teams[t].short || teams[t].name)}</button>`).join("")}</div>`;
+  const shown = S.newsTeam ? items.filter((x) => (x.teams || []).includes(S.newsTeam)) : items;
+  return seg + newsList(shown, teams) + `<div class="note">Schlagzeilen von ${esc(Object.keys(nj.sources || {}).filter((k) => typeof nj.sources[k] === "number" && nj.sources[k] > 0).join(", ") || "–")} · Tippen öffnet den Artikel beim Anbieter.</div>`;
 }
 
 /* ================================================================ Lexikon: Erklärung zu jedem Wert */
@@ -932,7 +962,7 @@ addEventListener("scroll", hideTip, { passive: true });
 
 /* ================================================================ Events */
 document.addEventListener("click", (e) => {
-  const t = e.target.closest("[data-go],[data-lg],[data-md],[data-tbl],[data-formn],[data-ttab],[data-tgrp],[data-mtab],[data-pp90],[data-cmpw],[data-tview],[data-sp90],[data-skind],[data-ptab],[data-pick],[data-pickplayer],[data-clearpicks],[data-back]");
+  const t = e.target.closest("[data-newsteam],[data-go],[data-lg],[data-md],[data-tbl],[data-formn],[data-ttab],[data-tgrp],[data-mtab],[data-pp90],[data-cmpw],[data-tview],[data-sp90],[data-skind],[data-ptab],[data-pick],[data-pickplayer],[data-clearpicks],[data-back]");
   if (!t) return;
   const d = t.dataset;
   if (d.pick) { e.preventDefault(); e.stopPropagation(); const i = S.picks.indexOf(d.pick); if (i >= 0) S.picks.splice(i, 1); else S.picks = [...S.picks.slice(-1), d.pick]; return render(); }
@@ -944,6 +974,7 @@ document.addEventListener("click", (e) => {
   else if (d.tbl) S.tblMode = d.tbl;
   else if (d.formn) S.formN = +d.formn;
   else if (d.ttab) S.teamTab = d.ttab;
+  else if (d.newsteam !== undefined) S.newsTeam = d.newsteam;
   else if (d.tgrp) S.teamStatGroup = d.tgrp;
   else if (d.mtab) S.matchTab = d.mtab;
   else if (d.pp90) S.playerP90 = d.pp90 === "true";

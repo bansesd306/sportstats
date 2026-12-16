@@ -308,3 +308,11 @@ body { font-size: 16px; }
 .tbl.wide .stk2 { position: sticky; left: 34px; background: var(--card); z-index: 1; min-width: 118px; max-width: 118px; box-shadow: 6px 0 8px -6px #0008; }
 .tbl.fit .form i { width: 14px; height: 14px; font-size: 8px; border-radius: 4px; }
 .tbl.fit td:first-child { white-space: nowrap; text-overflow: clip; }
+/* News */
+.card.news { display: flex; gap: 12px; align-items: flex-start; text-decoration: none; color: inherit; }
+.card.news .nimg { width: 92px; height: 64px; object-fit: cover; border-radius: 10px; flex: none; background: var(--card2); }
+.card.news .nt { font-weight: 700; font-size: 15.5px; line-height: 1.3; }
+.card.news .nd { color: var(--muted); font-size: 13.5px; line-height: 1.4; margin-top: 4px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.card.news .nm2 { display: flex; align-items: center; gap: 5px; margin-top: 7px; font-size: 12px; color: var(--dim); }
+.card.news .nm2 .crest.sm { width: 16px; height: 16px; }
+.tabbar button { min-width: 0; }
