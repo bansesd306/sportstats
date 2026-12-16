@@ -740,7 +740,7 @@ const TEAM_GROUPS = {
   abwehr: ["Abwehr", [["ga", "Gegentore", 0, true], ["opp_xg", "xG gegen (xGA)", 2, true], ["opp_totalShots", "Schüsse gegen", 0, true], ["opp_shotsOnTarget", "Schüsse aufs Tor gegen", 0, true], ["saves", "Paraden"], ["savePct", "Paradenquote", "%"], ["totalTackles", "Tacklings"], ["tacklePct", "Erfolgreiche Tacklings", "%"], ["interceptions", "Abgefangene Bälle"], ["totalClearance", "Klärungen"]]],
   passen: ["Ballbesitz & Pässe", [["possessionPct", "Ballbesitz Ø", "%"], ["totalPasses", "Pässe"], ["accuratePasses", "Angekommene Pässe"], ["passPct", "Passquote", "%"], ["totalCrosses", "Flanken"], ["crossPct", "Flankenquote", "%"], ["totalLongBalls", "Lange Bälle"], ["longPct", "Quote lange Bälle", "%"]]],
   disziplin: ["Disziplin", [["foulsCommitted", "Fouls", 0, true], ["yellowCards", "Gelbe Karten", 0, true], ["redCards", "Rote Karten", 0, true]]],
-  erwartet: ["Erwartete Werte", [["gd", "Tordifferenz"], ["xgd", "xG-Differenz", 2], ["fin", "Tore minus xG (Abschlussstärke)", 2], ["gkd", "xG gegen minus Gegentore (Abwehr/Torwart)", 2], ["xpts", "Expected Points (xPts)", 2], ["xgot", "xGOT (aufs Tor)", 2], ["opp_xgot", "xG aufs Tor gegen", 2, true]]],
+  erwartet: ["Erwartete Werte", [["gd", "Tordifferenz", "d0"], ["xgd", "xG-Differenz", "d2"], ["fin", "Tore minus xG (Abschlussstärke)", "d2"], ["gkd", "xG gegen minus Gegentore (Abwehr/Torwart)", "d2"], ["xpts", "Expected Points (xPts)", 2], ["xgot", "xGOT (aufs Tor)", 2], ["opp_xgot", "xG aufs Tor gegen", 2, true]]],
 };
 function teamDerived(ts) {
   if (!ts) return null;
@@ -788,8 +788,8 @@ async function vTeam(id) {
       const tot = ts[k], pg = AVG_KEYS.has(k) ? null : (tot || 0) / (ts.games || 1);
       const rk = rankOf(all, id, k, low);
       const pc = Math.round(((n - rk) / Math.max(1, n - 1)) * 100);
-      const v = fmt === "%" ? Math.round(tot || 0) + "%" : fmt === 2 ? f1(tot) : int(tot);
-      return `<div class="kv tap"${rkAttr("t", k, id)}><span class="k">${l}<div class="tiny dim">${pg != null ? `${f2(pg)} pro Spiel` : "Saisonschnitt"}</div></span><span class="v">${v}</span>
+      const v = fmt === "d0" ? sign(tot, 0) : fmt === "d2" ? sign(tot, 2) : fmt === "%" ? Math.round(tot || 0) + "%" : fmt === 2 ? f1(tot) : int(tot);
+      return `<div class="kv tap"${rkAttr("t", k, id)}><span class="k">${l}<div class="tiny dim">${pg != null ? `${typeof fmt === "string" && fmt[0] === "d" ? sign(pg, 2) : f2(pg)} pro Spiel` : "Saisonschnitt"}</div></span><span class="v">${v}</span>
         <span class="pct"><div class="pbar"><i style="width:${Math.max(4, pc)}%;background:${pc >= 70 ? "var(--win)" : pc >= 40 ? "var(--blue)" : "var(--red)"}"></i></div><div class="ptxt">Platz ${rk}</div></span></div>`;
     }).join("");
     body = gseg + `<div class="card tight list">${rows}</div><p class="note">Saisonwerte aus ${ts.games} Ligaspielen. Der Balken zeigt den Rang in der Liga, pro Spiel gerechnet. Tippe auf einen Wert für die komplette Rangliste aller Teams.</p>`;
@@ -1246,7 +1246,7 @@ function tMeta(kind, k, i) {
   const c = TEAM_CATS.find((x) => x[0] === k);
   return c ? { l: c[1], fmt: AVG_KEYS.has(k) ? "%" : 0, lower: c[2] } : { l: k, fmt: 0 };
 }
-const rkFmt = (v, fmt, dec) => (v == null || isNaN(v) ? "–" : fmt === "raw" ? Math.round(v) : fmt === "mv" ? mvFmt(v).replace(" €", "") : fmt === "%" ? Math.round(v) + "%" : fmt === 2 || dec ? f2(v) : fmt === 1 ? f1(v) : int(v));
+const rkFmt = (v, fmt, dec) => (v == null || isNaN(v) ? "–" : fmt === "d0" ? sign(v, 0) : fmt === "d2" ? sign(v, 2) : fmt === "raw" ? Math.round(v) : fmt === "mv" ? mvFmt(v).replace(" €", "") : fmt === "%" ? Math.round(v) + "%" : fmt === 2 || dec ? f2(v) : fmt === 1 ? f1(v) : int(v));
 function parseRk(arg) {
   const parts = decodeURIComponent(arg || "").split("~");
   const kind = parts[0], two = kind === "pf" || kind === "tf";
@@ -1607,7 +1607,7 @@ async function vMehr() {
   return facts + lex + `<div class="h">Datenstand</div><div class="card tight list">${src || `<div class="kv muted">Noch keine Daten</div>`}</div>
     <div class="h">Woher die Daten kommen</div><div class="card small" style="line-height:1.6">Spiele, Aufstellungen, Spielstatistiken, Kader und Schüsse: ESPN.<br>Bundesliga-Laufdaten, offizielles xG und Formationen: bundesliga.com.<br>Schlagzeilen: RSS-Feeds von kicker, Sportschau, 11FREUNDE, BBC und ESPN.<br>xG, xA, xPts: eigenes Modell, trainiert auf 6.400 Schüssen aus StatsBomb Open Data.<br>Marktwerte und Fotos: Transfermarkt-Datensatz von dcaribou (Stand Juni 2026).<br>Zweikämpfe, Kopfballduelle und Tacklings: StatsHub, täglich über Claude abgerufen.<br>Zweitmeinung bei den Prognosen: football-charts.com.<br>Elo, Prognosen, Serien: eigene Berechnung.</div>
     <div class="h">Daten holen (FotMob, Sofascore)</div><a class="card tap" style="display:block" href="upload.html"><b style="color:var(--accent)">GitHub-Schlüssel für den Knopf eintragen →</b><div class="small muted" style="margin-top:4px">Einmalig, damit der Knopf die Daten selbst speichern kann.</div></a><a class="card tap" style="display:block" href="import.html"><b style="color:var(--accent)">Daten holen →</b><div class="small muted" style="margin-top:4px">Lesezeichen, mit dem du Statistikseiten selbst an Statz übergibst.</div></a>
-    <div class="h">Version</div><div class="card small">App-Stand 17.12. 00:05 UTC</div>
+    <div class="h">Version</div><div class="card small">App-Stand 17.12. 00:10 UTC</div>
     <div class="h">Als App installieren</div>${isApp() ? `<div class="card small">✓ Statz läuft als App, ohne Browser-Leiste.</div>` : `${installPrompt ? `<button class="card tap" style="width:100%;text-align:center;font-weight:800;color:var(--accent)" data-install>Statz als App installieren</button>` : ""}<div class="card small" style="line-height:1.6">Dann liegt Statz als eigenes Symbol auf dem Startbildschirm und öffnet sich ohne Chrome-Leiste.<br><b>Android:</b> in Chrome oben rechts auf ⋮ tippen, dann „App installieren“ (oder „Zum Startbildschirm hinzufügen“ → „Installieren“).<br><b>iPhone:</b> in Safari auf Teilen tippen, dann „Zum Home-Bildschirm“.</div>`}`;
 }
 
