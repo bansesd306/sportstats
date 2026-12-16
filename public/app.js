@@ -421,17 +421,20 @@ async function vTabelle() {
 
 /* ================================================================ Team */
 const TEAM_GROUPS = {
-  angriff: ["Angriff", [["gf", "Tore"], ["xg", "Expected Goals (xG)", 2], ["npxg", "xG ohne Elfmeter", 2], ["totalShots", "Schüsse"], ["shotsOnTarget", "Schüsse aufs Tor"], ["blockedShots", "Geblockte Schüsse"], ["wonCorners", "Ecken"], ["penGoals", "Elfmetertore"], ["offsides", "Abseits", 0, true]]],
-  abwehr: ["Abwehr", [["ga", "Gegentore", 0, true], ["opp_xg", "xG gegen (xGA)", 2, true], ["opp_totalShots", "Schüsse gegen", 0, true], ["opp_shotsOnTarget", "Schüsse aufs Tor gegen", 0, true], ["saves", "Paraden"], ["totalTackles", "Tacklings"], ["interceptions", "Abgefangene Bälle"], ["totalClearance", "Klärungen"]]],
-  passen: ["Ballbesitz & Pässe", [["possessionPct", "Ballbesitz Ø", "%"], ["totalPasses", "Pässe"], ["accuratePasses", "Angekommene Pässe"], ["passPct", "Passquote", "%"], ["totalCrosses", "Flanken"], ["crossPct", "Flankenquote", "%"], ["totalLongBalls", "Lange Bälle"]]],
+  angriff: ["Angriff", [["gf", "Tore"], ["xg", "Expected Goals (xG)", 2], ["npxg", "xG ohne Elfmeter", 2], ["totalShots", "Schüsse"], ["shotsOnTarget", "Schüsse aufs Tor"], ["sotPct", "Schussgenauigkeit", "%"], ["conv", "Chancenverwertung", "%"], ["blockedShots", "Geblockte Schüsse"], ["wonCorners", "Ecken"], ["penGoals", "Elfmetertore"], ["offsides", "Abseits", 0, true]]],
+  abwehr: ["Abwehr", [["ga", "Gegentore", 0, true], ["opp_xg", "xG gegen (xGA)", 2, true], ["opp_totalShots", "Schüsse gegen", 0, true], ["opp_shotsOnTarget", "Schüsse aufs Tor gegen", 0, true], ["saves", "Paraden"], ["savePct", "Paradenquote", "%"], ["totalTackles", "Tacklings"], ["tacklePct", "Erfolgreiche Tacklings", "%"], ["interceptions", "Abgefangene Bälle"], ["totalClearance", "Klärungen"]]],
+  passen: ["Ballbesitz & Pässe", [["possessionPct", "Ballbesitz Ø", "%"], ["totalPasses", "Pässe"], ["accuratePasses", "Angekommene Pässe"], ["passPct", "Passquote", "%"], ["totalCrosses", "Flanken"], ["crossPct", "Flankenquote", "%"], ["totalLongBalls", "Lange Bälle"], ["longPct", "Quote lange Bälle", "%"]]],
   disziplin: ["Disziplin", [["foulsCommitted", "Fouls", 0, true], ["yellowCards", "Gelbe Karten", 0, true], ["redCards", "Rote Karten", 0, true]]],
   erwartet: ["Erwartete Werte", [["xpts", "Expected Points (xPts)", 2], ["xgot", "xGOT (aufs Tor)", 2], ["opp_xgot", "xG aufs Tor gegen", 2, true]]],
 };
 function teamDerived(ts) {
   if (!ts) return null;
-  return { ...ts, passPct: ts.totalPasses ? (ts.accuratePasses / ts.totalPasses) * 100 : null, crossPct: ts.totalCrosses ? (ts.accurateCrosses / ts.totalCrosses) * 100 : null };
+  return { ...ts, passPct: ts.totalPasses ? (ts.accuratePasses / ts.totalPasses) * 100 : null, crossPct: ts.totalCrosses ? (ts.accurateCrosses / ts.totalCrosses) * 100 : null,
+    tacklePct: ts.totalTackles ? (ts.effectiveTackles / ts.totalTackles) * 100 : null, longPct: ts.totalLongBalls ? (ts.accurateLongBalls / ts.totalLongBalls) * 100 : null,
+    sotPct: ts.totalShots ? (ts.shotsOnTarget / ts.totalShots) * 100 : null, conv: ts.totalShots ? (ts.gf / ts.totalShots) * 100 : null,
+    savePct: ts.opp_shotsOnTarget ? (ts.saves / ts.opp_shotsOnTarget) * 100 : null };
 }
-const AVG_KEYS = new Set(["possessionPct", "passPct", "crossPct"]);
+const AVG_KEYS = new Set(["possessionPct", "passPct", "crossPct", "tacklePct", "longPct", "sotPct", "conv", "savePct"]);
 function rankOf(all, id, key, lowerBetter) {
   const val = (t) => (AVG_KEYS.has(key) ? t[key] || 0 : (t[key] || 0) / (t.games || 1));
   const arr = Object.entries(all).map(([tid, t]) => [tid, val(t)]).sort((a, b) => (lowerBetter ? a[1] - b[1] : b[1] - a[1]));
@@ -831,7 +834,7 @@ async function vMehr() {
   return facts + lex + `<div class="h">Datenstand</div><div class="card tight list">${src || `<div class="kv muted">Noch keine Daten</div>`}</div>
     <div class="h">Woher die Daten kommen</div><div class="card small" style="line-height:1.6">Spiele, Aufstellungen, Spielstatistiken, Kader und Schüsse: ESPN.<br>xG, xA, xPts: eigenes Modell, trainiert auf 6.400 Schüssen aus StatsBomb Open Data.<br>Marktwerte und Fotos: Transfermarkt-Datensatz von dcaribou (Stand Juni 2026).<br>Elo, Prognosen, Serien: eigene Berechnung.</div>
     <div class="h">Daten-Knopf (FotMob)</div><a class="card tap" style="display:block" href="import.html"><b style="color:var(--accent)">Daten-Knopf einrichten →</b><div class="small muted" style="margin-top:4px">Lesezeichen, mit dem du Statistikseiten selbst an Statz übergibst.</div></a>
-    <div class="h">Version</div><div class="card small">App-Stand 16.12. 05:52 UTC</div>
+    <div class="h">Version</div><div class="card small">App-Stand 16.12. 06:01 UTC</div>
     <div class="h">Als App installieren</div><div class="card small" style="line-height:1.6">iPhone: in Safari auf Teilen tippen, dann „Zum Home-Bildschirm“.<br>Android: in Chrome im Menü „App installieren“.</div>`;
 }
 
@@ -874,6 +877,7 @@ const GLOSS = [
   [["klärungen"], "Klärungen", "Bälle, die aus der Gefahrenzone weggeschlagen wurden."],
   [["passquote"], "Passquote", "Anteil der Pässe, die beim Mitspieler angekommen sind."],
   [["flankenquote"], "Flankenquote", "Anteil der Flanken, die einen Mitspieler erreicht haben."],
+  [["quote lange bälle"], "Quote lange Bälle", "Anteil der weiten Pässe, die beim Mitspieler angekommen sind."],
   [["lange bälle"], "Lange Bälle", "Weite Pässe über etwa 30 Meter."],
   [["ballbesitz", "ballbesitz ø"], "Ballbesitz", "Anteil der Spielzeit mit dem Ball, aus den Pässen beider Teams geschätzt."],
   [["elo"], "Elo-Wertung", "Eigene Stärke-Zahl für jedes Team (Methode aus dem Schach, im Fußball z. B. von clubelo.com genutzt). Jedes Team startet mit seinem Wert aus der Vorsaison. Vor jedem Spiel wird aus dem Abstand der Werte (plus 40 Punkte Heimvorteil) eine Siegchance berechnet. Danach gibt der Verlierer Punkte an den Sieger ab: viele, wenn ein Außenseiter gewinnt, wenige bei einem Favoritensieg. Höhere Siege zählen etwas mehr, und zu 30 % fließt auch das xG-Ergebnis ein, damit Glückssiege weniger zählen. Neuere Spiele zählen automatisch mehr, weil jedes neue Ergebnis den Wert verschiebt und alte Ergebnisse so nach und nach an Gewicht verlieren. 1500 ist Durchschnitt, +100 Elo bedeutet etwa 64 % Siegchance auf neutralem Platz."],
