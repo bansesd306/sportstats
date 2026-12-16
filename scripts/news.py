@@ -26,16 +26,17 @@ FEEDS = {
             ("Sportschau", "https://www.sportschau.de/fussball/bundesliga/index~rss2.xml"),
             ("SPORT1", "https://www.sport1.de/news.rss"),
             ("11FREUNDE", "https://11freunde.de/feed")],
-    "pl": [("kicker", "https://newsfeed.kicker.de/news/premier-league"),
+    # Für die anderen Ligen hat kicker keinen eigenen Feed: allgemeine Fußball-Feeds, nur Meldungen mit Verein der Liga
+    "pl": [("kicker", "https://newsfeed.kicker.de/news/fussball"),
            ("BBC", "https://feeds.bbci.co.uk/sport/football/premier-league/rss.xml")],
-    "laliga": [("kicker", "https://newsfeed.kicker.de/news/la-liga")],
-    "seriea": [("kicker", "https://newsfeed.kicker.de/news/serie-a")],
-    "ligue1": [("kicker", "https://newsfeed.kicker.de/news/ligue-1")],
+    "laliga": [("kicker", "https://newsfeed.kicker.de/news/fussball")],
+    "seriea": [("kicker", "https://newsfeed.kicker.de/news/fussball")],
+    "ligue1": [("kicker", "https://newsfeed.kicker.de/news/fussball")],
 }
 ESPN_SLUG = {"bl1": "ger.1", "pl": "eng.1", "laliga": "esp.1", "seriea": "ita.1", "ligue1": "fra.1"}
 MAX_ITEMS = 80
 # Feeds ohne Ligabezug (z. B. SPORT1 allgemein) nur übernehmen, wenn ein Verein der Liga vorkommt
-NEEDS_TEAM = {"SPORT1", "11FREUNDE"}
+NEEDS_TEAM = {("bl1", "SPORT1"), ("bl1", "11FREUNDE"), ("pl", "kicker"), ("laliga", "kicker"), ("seriea", "kicker"), ("ligue1", "kicker")}
 
 EXTRA_ALIASES = {
     "Borussia Dortmund": ["BVB"], "Borussia Mönchengladbach": ["Gladbach"], "FC Bayern München": ["Bayern", "FC Bayern"],
@@ -128,9 +129,16 @@ def run(data: Path, write, leagues) -> dict:
     info = {}
     for lg in leagues:
         teams = json.loads((data / lg / "teams.json").read_text()) if (data / lg / "teams.json").exists() else {}
+        als = {tid: _aliases(t) for tid, t in teams.items()}
+        cnt = {}
+        for a_list in als.values():
+            for a in a_list:
+                cnt[a] = cnt.get(a, 0) + 1
         pats = []
-        for tid, t in teams.items():
-            for a in _aliases(t):
+        for tid, a_list in als.items():
+            for a in a_list:
+                if cnt[a] > 1:  # z. B. „Madrid“ oder „Manchester“: mehrdeutig, weglassen
+                    continue
                 pats.append((tid, re.compile(r"(?<![\wÄÖÜäöüß])" + re.escape(a) + r"(?![\wÄÖÜäöüß])")))
         items, srcs = [], {}
         for src, url in FEEDS.get(lg, []):
@@ -155,7 +163,7 @@ def run(data: Path, write, leagues) -> dict:
                 continue
             text = f'{it["t"]} {it["d"]}'
             it["teams"] = sorted({tid for tid, p in pats if p.search(text)})
-            if it["src"] in NEEDS_TEAM and not it["teams"]:
+            if (lg, it["src"]) in NEEDS_TEAM and not it["teams"]:
                 continue
             seen.update((key, it["url"]))
             out.append(it)

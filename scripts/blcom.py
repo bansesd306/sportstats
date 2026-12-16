@@ -171,12 +171,13 @@ def _shape(v, depth=0):
 
 def probe_match(data: Path, write) -> dict:
     """Einmaliger Test: Spielwerte auf der öffentlichen Statistik-Seite eines Spiels."""
-    url = "https://www.bundesliga.com/de/bundesliga/spieltag/2026-2027/14/rb-leipzig-vs-borussia-dortmund/stats"
-    st = _state(_get(url))
-    out = {}
+    md_html = _get(f"{SITE}/spieltag/2026-2027/13")
+    links = sorted(set(re.findall(r'(/de/bundesliga/spieltag/2026-2027/13/[a-z0-9\-]+-vs-[a-z0-9\-]+)', md_html)))
+    st = _state(_get("https://www.bundesliga.com" + links[0] + "/stats"))
+    out = {"links": links}
     for k, v in st.items():
         k = str(k)
         if k.startswith("_getDataFromFirebase") and (k.endswith("/stats") or k.endswith("/lineup")):
-            out[k[-80:]] = {"shape": _shape(v), "raw": json.dumps(v, ensure_ascii=False)[:5000]}
+            out[k[-80:]] = {"shape": _shape(v), "raw": json.dumps(v, ensure_ascii=False)[:12000]}
     write("bl1/_blmatch_probe.json", out)
     return {"keys": list(out)}
