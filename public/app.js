@@ -87,9 +87,10 @@ const crest = (t, cls = "") => (t?.logoDark || t?.logo ? `<img class="crest ${cl
 function photo(p, cls = "") {
   const ini = esc((p?.name || "?").split(" ").map((x) => x[0]).slice(0, 2).join(""));
   const src = p?.dimg || p?.img;
-  return src
-    ? `<img class="photo ${cls}${p.dimg ? " cut" : ""}" loading="lazy" referrerpolicy="no-referrer" src="${esc(src)}" alt="" onerror="this.outerHTML='<span class=&quot;photo ${cls}&quot;>${ini}</span>'">`
-    : `<span class="photo ${cls}">${ini}</span>`;
+  if (!src) return `<span class="photo ${cls}">${ini}</span>`;
+  if (p.dimg) return `<img class="photo ${cls} cut" loading="lazy" referrerpolicy="no-referrer" src="${esc(src)}" alt="" onerror="this.outerHTML='<span class=&quot;photo ${cls}&quot;>${ini}</span>'">`;
+  // Transfermarkt-Porträts sind schmaler als der Kreis: Foto ganz zeigen, die Seiten mit demselben Foto weichgezeichnet füllen
+  return `<span class="photo pw ${cls}" style="--ph:url('${esc(src)}')"><img loading="lazy" referrerpolicy="no-referrer" src="${esc(src)}" alt="" onerror="this.parentNode.outerHTML='<span class=&quot;photo ${cls}&quot;>${ini}</span>'"></span>`;
 }
 const mvFmt = (v) => (!v ? "–" : v >= 1e6 ? (v / 1e6).toLocaleString("de-DE", { maximumFractionDigits: 1 }) + " Mio. €" : Math.round(v / 1e3) + " Tsd. €");
 const dt = (iso, o) => new Date(iso).toLocaleString("de-DE", o);
@@ -1316,7 +1317,7 @@ async function vMehr() {
   return facts + lex + `<div class="h">Datenstand</div><div class="card tight list">${src || `<div class="kv muted">Noch keine Daten</div>`}</div>
     <div class="h">Woher die Daten kommen</div><div class="card small" style="line-height:1.6">Spiele, Aufstellungen, Spielstatistiken, Kader und Schüsse: ESPN.<br>Bundesliga-Laufdaten, offizielles xG und Formationen: bundesliga.com.<br>Schlagzeilen: RSS-Feeds von kicker, Sportschau, 11FREUNDE, BBC und ESPN.<br>xG, xA, xPts: eigenes Modell, trainiert auf 6.400 Schüssen aus StatsBomb Open Data.<br>Marktwerte und Fotos: Transfermarkt-Datensatz von dcaribou (Stand Juni 2026).<br>Zweikämpfe, Kopfballduelle und Tacklings: StatsHub, täglich über Claude abgerufen.<br>Zweitmeinung bei den Prognosen: football-charts.com.<br>Elo, Prognosen, Serien: eigene Berechnung.</div>
     <div class="h">Daten holen (FotMob, Sofascore)</div><a class="card tap" style="display:block" href="upload.html"><b style="color:var(--accent)">GitHub-Schlüssel für den Knopf eintragen →</b><div class="small muted" style="margin-top:4px">Einmalig, damit der Knopf die Daten selbst speichern kann.</div></a><a class="card tap" style="display:block" href="import.html"><b style="color:var(--accent)">Daten holen →</b><div class="small muted" style="margin-top:4px">Lesezeichen, mit dem du Statistikseiten selbst an Statz übergibst.</div></a>
-    <div class="h">Version</div><div class="card small">App-Stand 16.12. 19:30 UTC</div>
+    <div class="h">Version</div><div class="card small">App-Stand 16.12. 20:00 UTC</div>
     <div class="h">Als App installieren</div>${isApp() ? `<div class="card small">✓ Statz läuft als App, ohne Browser-Leiste.</div>` : `${installPrompt ? `<button class="card tap" style="width:100%;text-align:center;font-weight:800;color:var(--accent)" data-install>Statz als App installieren</button>` : ""}<div class="card small" style="line-height:1.6">Dann liegt Statz als eigenes Symbol auf dem Startbildschirm und öffnet sich ohne Chrome-Leiste.<br><b>Android:</b> in Chrome oben rechts auf ⋮ tippen, dann „App installieren“ (oder „Zum Startbildschirm hinzufügen“ → „Installieren“).<br><b>iPhone:</b> in Safari auf Teilen tippen, dann „Zum Home-Bildschirm“.</div>`}`;
 }
 
