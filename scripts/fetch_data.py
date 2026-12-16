@@ -307,7 +307,24 @@ def fetch_espn(season: int, full: bool) -> dict:
 
 # ------------------------------------------------------------- eigenes Elo
 
-def _elo_run(matches, ratings=None, k=20, home_adv=65):
+def _xg_score(xg):
+    """Erwartetes Ergebnis (Sieg=1, Remis=0,5) aus den xG beider Teams per Poisson."""
+    if not xg or xg[0] is None or xg[1] is None:
+        return None
+    import math
+    pa = [math.exp(-xg[0]) * xg[0] ** i / math.factorial(i) for i in range(10)]
+    pb = [math.exp(-xg[1]) * xg[1] ** i / math.factorial(i) for i in range(10)]
+    win = sum(pa[i] * pb[j] for i in range(10) for j in range(10) if i > j)
+    draw = sum(pa[i] * pb[i] for i in range(10))
+    return win + 0.5 * draw
+
+
+# Parameter per Backtest auf 1.500 Spielen der Top-5-Ligen gewählt (Dez 2026):
+# K=20, Heimvorteil 40 Elo-Punkte, 30 % Gewicht auf das xG-Ergebnis.
+ELO_K, ELO_HOME, ELO_XG_WEIGHT = 20, 40, 0.3
+
+
+def _elo_run(matches, ratings=None, k=ELO_K, home_adv=ELO_HOME, xg_weight=ELO_XG_WEIGHT):
     r = dict(ratings or {})
     hist = {}
     for m in sorted((m for m in matches if m.get("finished") and m.get("hg") is not None), key=lambda m: m["kickoff"]):
@@ -315,6 +332,9 @@ def _elo_run(matches, ratings=None, k=20, home_adv=65):
         rh, ra = r.get(h, 1500.0), r.get(a, 1500.0)
         exp_h = 1 / (1 + 10 ** ((ra - rh - home_adv) / 400))
         res_h = 1.0 if m["hg"] > m["ag"] else 0.5 if m["hg"] == m["ag"] else 0.0
+        xs = _xg_score(m.get("xg")) if xg_weight else None
+        if xs is not None:
+            res_h = (1 - xg_weight) * res_h + xg_weight * xs
         gd = abs(m["hg"] - m["ag"])
         mult = 1 if gd <= 1 else 1.5 if gd == 2 else (11 + gd) / 8
         delta = k * mult * (res_h - exp_h)

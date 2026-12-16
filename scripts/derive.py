@@ -13,7 +13,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 BUCKETS = ["1-15", "16-30", "31-45+", "46-60", "61-75", "76-90+"]
-HOME_ADV = 65
+HOME_ADV = 40
 
 
 def bucket(minute: int | None) -> int | None:

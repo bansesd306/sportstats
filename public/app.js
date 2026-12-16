@@ -20,7 +20,7 @@ const icon = (p) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" 
 const S = {
   lg: localStorage.getItem("lg") || "bl1",
   md: {}, tblMode: "gesamt", formN: 5, statCat: "g", statCatT: "xg", statP90: false, statMin: 300, statPos: "", statTeam: "", statKind: "spieler",
-  teamTab: "uebersicht", teamStatGroup: "angriff", playerP90: false, cmpWorld: false, matchTab: "info", picks: [], search: "", progTab: "spieltag",
+  teamTab: "uebersicht", teamStatGroup: "angriff", playerP90: false, cmpWorld: false, tblView: localStorage.getItem("tblView") || "normal", matchTab: "info", picks: [], search: "", progTab: "spieltag",
 };
 const cache = {};
 const $ = (s, el = document) => el.querySelector(s);
@@ -359,16 +359,18 @@ async function vTabelle() {
   if (!matches.length) return seg + `<div class="empty">Noch keine Daten.</div>`;
   const overall = computeTable(matches, teams);
   const formOf = Object.fromEntries(overall.map((r) => [r.id, r.res]));
-  let head, body, pre = "", post = "";
+  let head, body, pre = "", post = "", cols = null, wide = false;
   if (mode === "xg") {
     const ts = await L("teamstats.json");
     const rows = overall.map((r) => { const s = ts?.[r.id] || {}; return { ...r, xg: s.xg || 0, xga: s.opp_xg || 0, xpts: s.xpts || 0 }; }).sort((a, b) => b.xpts - a.xpts);
+    cols = [30, null, 38, 38, 48, 42, 28, 46];
     head = `<th class="l">#</th><th class="l">Team</th><th>xG</th><th>xGA</th><th>xG±</th><th>xPts</th><th>Pkt</th><th>Δ</th>`;
     body = rows.map((r, i) => `<tr class="tap" data-go="#/${S.lg}/team/${r.id}"><td class="l dim">${i + 1}</td>${teamCell(r.t)}<td>${f1(r.xg)}</td><td>${f1(r.xga)}</td>
       <td class="${r.xg - r.xga >= 0 ? "pos" : "neg"}">${sign(r.xg - r.xga)}</td><td><b>${f1(r.xpts)}</b></td><td>${r.pts}</td><td class="${r.pts - r.xpts >= 0 ? "pos" : "neg"}">${sign(r.pts - r.xpts)}</td></tr>`).join("");
     post = `<p class="note"><b>So liest du die xG-Tabelle:</b> xPts sind die Punkte, die ein Team nach seinen Torchancen im Schnitt geholt hätte. Δ ist die Differenz zu den echten Punkten: <span class="pos">Plus</span> heißt, das Team hat mehr Punkte geholt, als seine Chancen hergeben (Glück, starke Abschlüsse, guter Torwart). <span class="neg">Minus</span> heißt, es hätte nach den Chancen mehr verdient.</p>`;
   } else if (mode === "fair") {
     const rows = overall.slice().sort((a, b) => (a.yc + 3 * a.rc) - (b.yc + 3 * b.rc));
+    cols = [28, null, 28, 40, 32, 56, 42];
     head = `<th class="l">#</th><th class="l">Team</th><th>Sp</th><th>Gelb</th><th>Rot</th><th>Gelb/Sp</th><th>Wert</th>`;
     body = rows.map((r, i) => `<tr class="tap" data-go="#/${S.lg}/team/${r.id}"><td class="l dim">${i + 1}</td>${teamCell(r.t)}<td>${r.p}</td><td>${r.yc}</td><td>${r.rc}</td><td>${f2(r.yc / (r.p || 1))}</td><td><b>${r.yc + 3 * r.rc}</b></td></tr>`).join("");
     post = `<p class="note">Fairplay-Wertung: Gelb zählt 1, Rot zählt 3. Weniger ist besser.</p>`;
@@ -386,16 +388,35 @@ async function vTabelle() {
     }
     const rows = computeTable(matches, teams, filter);
     if (mode === "rueck" && !rows.some((r) => r.p)) return seg + `<div class="empty">Die Rückrunde hat noch nicht begonnen.</div>`;
-    head = `<th class="l">#</th><th class="l">Team</th><th>Sp</th><th class="hide-xs">S-U-N</th><th>Tore</th><th>Diff</th><th>Pkt</th><th class="l">Form</th>`;
-    body = rows.map((r) => `<tr class="tap" data-go="#/${S.lg}/team/${r.id}"><td class="l">${mode === "gesamt" ? `<span class="zone ${zoneOf(r.pos)}"></span>` : ""}${r.pos}</td>${teamCell(r.t)}
-      <td>${r.p}</td><td class="hide-xs">${r.w}-${r.d}-${r.l}</td><td>${r.gf}:${r.ga}</td><td class="${r.gd > 0 ? "pos" : r.gd < 0 ? "neg" : ""}">${sign(r.gd, 0)}</td><td><b>${r.pts}</b></td>
-      <td class="l">${formHtml(mode === "gesamt" ? formOf[r.id] : r.res)}</td></tr>`).join("");
+    const posCell = (r) => `<td class="l">${mode === "gesamt" ? `<span class="zone ${zoneOf(r.pos)}"></span>` : ""}${r.pos}</td>`;
+    const diffCell = (r) => `<td class="${r.gd > 0 ? "pos" : r.gd < 0 ? "neg" : ""}">${sign(r.gd, 0)}</td>`;
+    const fres = (r) => (mode === "gesamt" ? formOf[r.id] : r.res);
+    if (S.tblView === "kompakt") {
+      cols = [36, null, 26, 38, 32, 62];
+      head = `<th class="l">#</th><th class="l">Team</th><th>Sp</th><th>Diff</th><th>Pkt</th><th class="l">Form</th>`;
+      body = rows.map((r) => `<tr class="tap" data-go="#/${S.lg}/team/${r.id}">${posCell(r)}${teamCell(r.t)}<td>${r.p}</td>${diffCell(r)}<td><b>${r.pts}</b></td><td class="l">${formHtml(fres(r), 3)}</td></tr>`).join("");
+    } else if (S.tblView === "erweitert") {
+      const ts = await L("teamstats.json");
+      const ha = (home) => Object.fromEntries(computeTable(matches, teams, (m, h) => (filter ? filter(m, h) : true) && h === home).map((x) => [x.id, x.pts]));
+      const hp = ha(true), ap = ha(false);
+      wide = true;
+      head = `<th class="l stk">#</th><th class="l stk2">Team</th><th>Sp</th><th>S</th><th>U</th><th>N</th><th>Tore</th><th>Diff</th><th>Pkt</th><th>Pkt/Sp</th><th>Heim</th><th>Ausw.</th><th>xG</th><th>xGA</th><th>xPts</th><th>Elfm.</th><th>Gelb</th><th>Rot</th><th class="l">Form</th>`;
+      body = rows.map((r) => { const t = ts?.[r.id] || {}; return `<tr class="tap" data-go="#/${S.lg}/team/${r.id}">${posCell(r).replace('<td class="l">', '<td class="l stk">')}${teamCell(r.t).replace('class="l teamc"', 'class="l teamc stk2"')}<td>${r.p}</td><td>${r.w}</td><td>${r.d}</td><td>${r.l}</td><td>${r.gf}:${r.ga}</td>${diffCell(r)}<td><b>${r.pts}</b></td><td>${f2(r.pts / (r.p || 1))}</td><td>${hp[r.id] ?? "–"}</td><td>${ap[r.id] ?? "–"}</td><td>${t.xg != null ? f1(t.xg) : "–"}</td><td>${t.opp_xg != null ? f1(t.opp_xg) : "–"}</td><td>${t.xpts != null ? f1(t.xpts) : "–"}</td><td>${t.penGoals ?? "–"}</td><td>${r.yc}</td><td>${r.rc}</td><td class="l">${formHtml(fres(r))}</td></tr>`; }).join("");
+    } else {
+      cols = [34, null, 26, 52, 34, 30, 88];
+      head = `<th class="l">#</th><th class="l">Team</th><th>Sp</th><th>Tore</th><th>Diff</th><th>Pkt</th><th class="l">Form</th>`;
+      body = rows.map((r) => `<tr class="tap" data-go="#/${S.lg}/team/${r.id}">${posCell(r)}${teamCell(r.t)}<td>${r.p}</td><td>${r.gf}:${r.ga}</td>${diffCell(r)}<td><b>${r.pts}</b></td><td class="l">${formHtml(fres(r))}</td></tr>`).join("");
+    }
     if (mode === "gesamt") {
       const z = league().zones;
       post = `<div class="zlegend"><span><span class="zone z-cl"></span>Champions League</span><span><span class="zone z-el"></span>Europa League</span><span><span class="zone z-ecl"></span>Conference League</span>${z.playoff ? `<span><span class="zone z-pl"></span>Relegation</span>` : ""}<span><span class="zone z-rel"></span>Abstieg</span></div>`;
     }
   }
-  return seg + pre + `<div class="tblwrap"><table class="tbl"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>` + post + `<p class="note">Tippe auf ein Team für alle Details.</p>`;
+  const views = [["kompakt", "Kompakt"], ["normal", "Normal"], ["erweitert", "Erweitert"]];
+  const vsw = ["xg", "fair"].includes(mode) ? "" : `<div class="toggle" style="margin-bottom:10px">${views.map(([k, l]) => `<button class="${S.tblView === k ? "on" : ""}" data-tview="${k}">${l}</button>`).join("")}</div>`;
+  const colg = cols ? `<colgroup>${cols.map((w) => `<col${w ? ` style="width:${w}px"` : ""}>`).join("")}</colgroup>` : "";
+  const cls = wide ? "tbl wide" : `tbl fit ${S.tblView === "kompakt" && !["xg", "fair"].includes(mode) ? "compact" : ""}`;
+  return seg + vsw + pre + `<div class="tblwrap ${wide ? "scroll" : ""}"><table class="${cls}">${colg}<thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>` + post + (wide ? `<p class="note">In der erweiterten Ansicht kannst du seitlich wischen, Platz und Team bleiben stehen.</p>` : "") + `<p class="note">Tippe auf ein Team für alle Details.</p>`;
 }
 
 /* ================================================================ Team */
@@ -404,7 +425,7 @@ const TEAM_GROUPS = {
   abwehr: ["Abwehr", [["ga", "Gegentore", 0, true], ["opp_xg", "xG gegen (xGA)", 2, true], ["opp_totalShots", "Schüsse gegen", 0, true], ["opp_shotsOnTarget", "Schüsse aufs Tor gegen", 0, true], ["saves", "Paraden"], ["totalTackles", "Tacklings"], ["interceptions", "Abgefangene Bälle"], ["totalClearance", "Klärungen"]]],
   passen: ["Ballbesitz & Pässe", [["possessionPct", "Ballbesitz Ø", "%"], ["totalPasses", "Pässe"], ["accuratePasses", "Angekommene Pässe"], ["passPct", "Passquote", "%"], ["totalCrosses", "Flanken"], ["crossPct", "Flankenquote", "%"], ["totalLongBalls", "Lange Bälle"]]],
   disziplin: ["Disziplin", [["foulsCommitted", "Fouls", 0, true], ["yellowCards", "Gelbe Karten", 0, true], ["redCards", "Rote Karten", 0, true]]],
-  erwartet: ["Erwartete Werte", [["xpts", "Expected Points (xPts)", 2], ["xg", "xG", 2], ["opp_xg", "xG gegen", 2, true], ["xgot", "xGOT (aufs Tor)", 2], ["opp_xgot", "xG aufs Tor gegen", 2, true]]],
+  erwartet: ["Erwartete Werte", [["xpts", "Expected Points (xPts)", 2], ["xgot", "xGOT (aufs Tor)", 2], ["opp_xgot", "xG aufs Tor gegen", 2, true]]],
 };
 function teamDerived(ts) {
   if (!ts) return null;
@@ -559,12 +580,13 @@ function xgChart(ms, id) {
 
 /* ================================================================ Spieler */
 const P_STATS = {
-  angriff: ["Angriff", [["g", "Tore"], ["xg", "Expected Goals (xG)", 2], ["npxg", "xG ohne Elfmeter", 2], ["gmxg", "Tore minus xG", 2], ["sh", "Schüsse"], ["sot", "Schüsse aufs Tor"], ["sotPct", "Schussgenauigkeit", "%"], ["conv", "Chancenverwertung", "%"], ["boxSh", "Schüsse im Strafraum"], ["headSh", "Kopfballschüsse"], ["headG", "Kopfballtore"], ["penG", "Elfmetertore"], ["xgPerShot", "xG pro Schuss", 2]]],
-  kreativ: ["Kreativität", [["a", "Vorlagen"], ["xa", "Expected Assists (xA)", 2], ["kp", "Schussvorlagen"], ["ga", "Tore + Vorlagen"], ["xgxa", "xG + xA", 2]]],
-  disziplin: ["Zweikampf & Disziplin", [["fs", "Gefoult worden"], ["fc", "Fouls begangen"], ["yc", "Gelbe Karten"], ["rc", "Rote Karten"], ["off", "Abseits"]]],
-  torwart: ["Torwart", [["sv", "Paraden"], ["savePct", "Paradenquote", "%"], ["gc", "Gegentore"], ["xgotFaced", "xG aufs Tor gegen", 2], ["gPrevented", "Verhinderte Gegentore", 2], ["cs", "Zu-null-Spiele"], ["sotFaced", "Schüsse aufs Tor gegen"]]],
-  physis: ["Laufen & Zweikämpfe", [["dist", "Laufdistanz (km)", 1], ["intRuns", "Intensive Läufe"], ["sprints", "Sprints"], ["speed", "Top-Speed (km/h)", 1], ["duelsWon", "Gewonnene Zweikämpfe"], ["duelPct", "Zweikampfquote", "%"], ["aerialWon", "Gewonnene Kopfballduelle"], ["ballActions", "Ballaktionen"], ["passPct", "Passquote", "%"], ["crosses", "Flanken"]]],
-  einsatz: ["Einsätze", [["apps", "Spiele"], ["starts", "Startelf"], ["min", "Minuten"], ["minPerG", "Minuten pro Tor"]]],
+  angriff: ["Abschluss", [["g", "Tore"], ["xg", "Expected Goals (xG)", 2], ["npxg", "xG ohne Elfmeter", 2], ["gmxg", "Tore minus xG", 2], ["sh", "Schüsse"], ["sot", "Schüsse aufs Tor"], ["sotPct", "Schussgenauigkeit", "%"], ["conv", "Chancenverwertung", "%"], ["boxSh", "Schüsse im Strafraum"], ["xgPerShot", "xG pro Schuss", 2], ["headSh", "Kopfballschüsse"], ["headG", "Kopfballtore"], ["penG", "Elfmetertore"], ["off", "Abseits"]]],
+  kreativ: ["Vorlagen & Passspiel", [["a", "Vorlagen"], ["xa", "Expected Assists (xA)", 2], ["kp", "Schussvorlagen"], ["passPct", "Passquote", "%"], ["crosses", "Flanken"], ["ballActions", "Ballaktionen"]]],
+  zweikampf: ["Zweikämpfe", [["duelsWon", "Gewonnene Zweikämpfe"], ["duelPct", "Zweikampfquote", "%"], ["aerialWon", "Gewonnene Kopfballduelle"]]],
+  physis: ["Laufen & Tempo", [["dist", "Laufdistanz (km)", 1], ["intRuns", "Intensive Läufe"], ["sprints", "Sprints"], ["speed", "Top-Speed (km/h)", 1]]],
+  disziplin: ["Fouls & Karten", [["fs", "Gefoult worden"], ["fc", "Fouls begangen"], ["yc", "Gelbe Karten"], ["rc", "Rote Karten"]]],
+  torwart: ["Torwart", [["sv", "Paraden"], ["savePct", "Paradenquote", "%"], ["gc", "Gegentore"], ["gPrevented", "Verhinderte Gegentore", 2], ["cs", "Zu-null-Spiele"], ["sotFaced", "Schüsse aufs Tor gegen"], ["xgotFaced", "xG aufs Tor gegen", 2]]],
+  einsatz: ["Überblick", [["apps", "Spiele"], ["starts", "Startelf"], ["min", "Minuten"], ["ga", "Tore + Vorlagen"], ["xgxa", "xG + xA", 2], ["minPerG", "Minuten pro Tor"]]],
 };
 const NO_P90 = new Set(["min", "apps", "starts", "sotPct", "conv", "savePct", "xgPerShot", "minPerG", "speed", "duelPct", "passPct"]);
 function penrich(p) {
@@ -633,7 +655,8 @@ async function vSpieler(id) {
     <div class="toggle">${[[false, "Gesamt"], [true, "Pro 90"]].map(([v, l]) => `<button class="${S.playerP90 === v ? "on" : ""}" data-pp90="${v}">${l}</button>`).join("")}</div></div>
     <div class="seg" style="margin-top:12px">${[[false, `Vergleich: ${esc(league().name)}`], [true, "Vergleich: Top-5-Ligen"]].map(([v, l]) => `<button class="${S.cmpWorld === v ? "on" : ""}" data-cmpw="${v}">${l}</button>`).join("")}</div>`;
   const hasDfl = p.dist != null && !S.cmpWorld;
-  const groups = isGK ? ["torwart", ...(hasDfl ? ["physis"] : []), "einsatz", "disziplin", "kreativ"] : ["angriff", "kreativ", ...(hasDfl ? ["physis"] : []), "disziplin", "einsatz"];
+  const dflG = hasDfl ? ["zweikampf", "physis"] : [];
+  const groups = isGK ? ["torwart", "kreativ", ...dflG, "disziplin", "einsatz"] : ["angriff", "kreativ", ...dflG, "disziplin", "einsatz"];
   const LOWER = ["gc", "fc", "yc", "rc", "off", "minPerG"];
   const pctOf = (k) => {
     const v = pval(p, k, !NO_P90.has(k));
@@ -648,6 +671,7 @@ async function vSpieler(id) {
   const sections = groups.map((g) => {
     const [title, rows] = P_STATS[g];
     const items = rows.map(([k, l, fmt]) => {
+      if (S.cmpWorld && DFL_KEYS.includes(k)) return null;
       const v = pval(p, k, S.playerP90);
       if (v == null && !["g", "a", "sh"].includes(k)) return null;
       const disp = v == null ? "–" : fmt === "%" ? Math.round(v) + "%" : fmt === 2 || (S.playerP90 && !NO_P90.has(k)) ? f2(v) : fmt === 1 ? f1(v) : int(v);
@@ -655,6 +679,7 @@ async function vSpieler(id) {
     }).filter(Boolean);
     const PIZZA_SKIP = new Set(["headG", "penG", "gmxg", "xgotFaced", "sotFaced"]);
     const withPc = items.filter((x) => x.pc != null && !PIZZA_SKIP.has(x.k));
+    if (!items.some((x) => x.disp !== "–")) return "";
     const pizza = g !== "einsatz" && withPc.length >= 3 ? `<div class="pizza">${pizzaSvg(withPc.map((x) => ({ l: SHORT_L[x.k] || x.l, pc: x.pc })))}</div>` : "";
     return `<div class="h">${title}</div><div class="card tight">${pizza}<div class="list">${items.map((x) => `<div class="kv"><span class="k">${x.l}</span><span class="v">${x.disp}</span><span class="pct">${x.pc != null ? `<span class="pchip" style="background:${pcColor(x.pc)}">${x.pc}</span>` : ""}</span></div>`).join("")}</div></div>`;
   }).join("");
@@ -805,7 +830,7 @@ async function vMehr() {
     <div class="card tight list">${GLOSS.filter(([, t, x]) => x.length > 25).map(([, t, x]) => `<details class="lex"><summary>${esc(t)}</summary><p>${esc(x)}</p></details>`).join("")}</div>`;
   return facts + lex + `<div class="h">Datenstand</div><div class="card tight list">${src || `<div class="kv muted">Noch keine Daten</div>`}</div>
     <div class="h">Woher die Daten kommen</div><div class="card small" style="line-height:1.6">Spiele, Aufstellungen, Spielstatistiken, Kader und Schüsse: ESPN.<br>xG, xA, xPts: eigenes Modell, trainiert auf 6.400 Schüssen aus StatsBomb Open Data.<br>Marktwerte und Fotos: Transfermarkt-Datensatz von dcaribou (Stand Juni 2026).<br>Elo, Prognosen, Serien: eigene Berechnung.</div>
-    <div class="h">Version</div><div class="card small">App-Stand 16.12. 05:41 UTC</div>
+    <div class="h">Version</div><div class="card small">App-Stand 16.12. 05:52 UTC</div>
     <div class="h">Als App installieren</div><div class="card small" style="line-height:1.6">iPhone: in Safari auf Teilen tippen, dann „Zum Home-Bildschirm“.<br>Android: in Chrome im Menü „App installieren“.</div>`;
 }
 
@@ -850,7 +875,7 @@ const GLOSS = [
   [["flankenquote"], "Flankenquote", "Anteil der Flanken, die einen Mitspieler erreicht haben."],
   [["lange bälle"], "Lange Bälle", "Weite Pässe über etwa 30 Meter."],
   [["ballbesitz", "ballbesitz ø"], "Ballbesitz", "Anteil der Spielzeit mit dem Ball, aus den Pässen beider Teams geschätzt."],
-  [["elo"], "Elo-Wertung", "Unsere eigene Stärke-Zahl für jedes Team. Nach jedem Spiel gibt der Verlierer Punkte an den Sieger ab: viele, wenn ein Außenseiter gewinnt, wenige bei einem Favoritensieg. Höhere Siege zählen mehr, Heimvorteil ist eingerechnet. Daraus berechnen wir die Siegchancen."],
+  [["elo"], "Elo-Wertung", "Eigene Stärke-Zahl für jedes Team (Methode aus dem Schach, im Fußball z. B. von clubelo.com genutzt). Jedes Team startet mit seinem Wert aus der Vorsaison. Vor jedem Spiel wird aus dem Abstand der Werte (plus 40 Punkte Heimvorteil) eine Siegchance berechnet. Danach gibt der Verlierer Punkte an den Sieger ab: viele, wenn ein Außenseiter gewinnt, wenige bei einem Favoritensieg. Höhere Siege zählen etwas mehr, und zu 30 % fließt auch das xG-Ergebnis ein, damit Glückssiege weniger zählen. Neuere Spiele zählen automatisch mehr, weil jedes neue Ergebnis den Wert verschiebt und alte Ergebnisse so nach und nach an Gewicht verlieren. 1500 ist Durchschnitt, +100 Elo bedeutet etwa 64 % Siegchance auf neutralem Platz."],
   [["pz.", "perzentil"], "Perzentil", "Wie viel Prozent der Spieler auf derselben Position der Spieler in diesem Wert übertrifft. 90 = Top 10 %, 50 = Durchschnitt."],
   [["gefoult worden", "gefoult"], "Gefoult worden", "Wie oft der Spieler gefoult wurde. Hoch bei dribbelstarken Spielern."],
   [["fouls", "fouls begangen", "wenig fouls"], "Fouls", "Begangene Fouls. In den Kreisen gilt: weniger ist besser."],
@@ -859,7 +884,7 @@ const GLOSS = [
   [["sch"], "Sch", "Schüsse"], [["t"], "T", "Tore"], [["v"], "V", "Vorlagen"], [["st"], "ST", "Spieltag"],
   [["sp"], "Sp", "Spiele"], [["pkt"], "Pkt", "Punkte"], [["diff"], "Diff", "Tordifferenz"], [["s-u-n"], "S-U-N", "Siege, Unentschieden, Niederlagen"],
   [["form"], "Form", "Die letzten fünf Spiele, das neueste rechts. S = Sieg, U = Unentschieden, N = Niederlage."],
-  [["wert"], "Fairplay-Wert", "Gelb zählt 1 Punkt, Gelb-Rot 3, Rot 5. Weniger ist fairer."],
+  [["wert"], "Fairplay-Wert", "Gelb zählt 1 Punkt, Rot (auch Gelb-Rot) zählt 3. Weniger ist fairer."],
   [["auslastung"], "Auslastung", "Durchschnittliche Zuschauer geteilt durch die Stadionkapazität."],
   [["marktwert", "kaderwert"], "Marktwert", "Geschätzter Wert laut Transfermarkt-Community. Stand Juni 2026, da neuere Daten nicht frei verfügbar sind."],
 ];
@@ -902,7 +927,7 @@ addEventListener("scroll", hideTip, { passive: true });
 
 /* ================================================================ Events */
 document.addEventListener("click", (e) => {
-  const t = e.target.closest("[data-go],[data-lg],[data-md],[data-tbl],[data-formn],[data-ttab],[data-tgrp],[data-mtab],[data-pp90],[data-cmpw],[data-sp90],[data-skind],[data-ptab],[data-pick],[data-pickplayer],[data-clearpicks],[data-back]");
+  const t = e.target.closest("[data-go],[data-lg],[data-md],[data-tbl],[data-formn],[data-ttab],[data-tgrp],[data-mtab],[data-pp90],[data-cmpw],[data-tview],[data-sp90],[data-skind],[data-ptab],[data-pick],[data-pickplayer],[data-clearpicks],[data-back]");
   if (!t) return;
   const d = t.dataset;
   if (d.pick) { e.preventDefault(); e.stopPropagation(); const i = S.picks.indexOf(d.pick); if (i >= 0) S.picks.splice(i, 1); else S.picks = [...S.picks.slice(-1), d.pick]; return render(); }
@@ -918,6 +943,7 @@ document.addEventListener("click", (e) => {
   else if (d.mtab) S.matchTab = d.mtab;
   else if (d.pp90) S.playerP90 = d.pp90 === "true";
   else if (d.cmpw) S.cmpWorld = d.cmpw === "true";
+  else if (d.tview) { S.tblView = d.tview; localStorage.setItem("tblView", d.tview); }
   else if (d.sp90) S.statP90 = d.sp90 === "true";
   else if (d.skind) S.statKind = d.skind;
   else if (d.ptab) S.progTab = d.ptab;
