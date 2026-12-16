@@ -131,8 +131,8 @@ def _event(ev: dict, cid: str, cal: list) -> tuple[dict, dict] | None:
 
 
 def _season_scoreboard(code: str, season: int) -> tuple[dict, list]:
-    """Ganze Saison vom ESPN-Scoreboard. Ein Jahresbereich wird manchmal abgelehnt (HTTP 400),
-    dann holen wir Monat für Monat (und notfalls ohne limit-Parameter)."""
+    """Ganze Saison vom ESPN-Scoreboard. Für die Europapokale lehnt ESPN Datumsbereiche ab (HTTP 400),
+    dann liefern wir nichts zurück und fetch_events nimmt die Team-Spielpläne."""
     base = f"{espn.SITE}/{code}/scoreboard"
     for url in (f"{base}?dates={season}0701-{season + 1}0630&limit=1000", f"{base}?dates={season}0701-{season + 1}0630"):
         try:
@@ -141,28 +141,7 @@ def _season_scoreboard(code: str, season: int) -> tuple[dict, list]:
                 return sb, list(sb["events"])
         except requests.RequestException as e:
             print(f"[hinweis] {code} Jahresbereich: {e}")
-    evs, first, seen = [], {}, set()
-    import calendar
-    for i in range(12):
-        y, mth = (season, 7 + i) if 7 + i <= 12 else (season + 1, 7 + i - 12)
-        last = calendar.monthrange(y, mth)[1]
-        rng = f"{y}{mth:02d}01-{y}{mth:02d}{last}"
-        d = None
-        for url in (f"{base}?dates={rng}&limit=300", f"{base}?dates={rng}"):
-            try:
-                d = espn.jget(url, retries=0)
-                break
-            except requests.RequestException as e:
-                print(f"[hinweis] {code} {rng}: {e}")
-        if not d:
-            continue
-        first = first or d
-        for ev in d.get("events", []):
-            if ev["id"] not in seen:
-                seen.add(ev["id"])
-                evs.append(ev)
-        time.sleep(0.2)
-    return first or {}, evs
+    return {}, []  # fetch_events holt dann die Spielpläne der einzelnen Teams
 
 
 def fetch_events(cid: str, season: int) -> tuple[list[dict], dict]:
@@ -354,14 +333,14 @@ def fetch_uefa_season_ranking(season: int) -> list[dict]:
     """Offizielle UEFA-Saisonwertung der Länder (öffentliche Daten von uefa.com)."""
     hdr = {"User-Agent": espn.HEADERS["User-Agent"], "Accept": "application/json"}
     errs, r = [], None
-    for yr in (season + 1, season):
-        for lang in ("&language=EN", ""):
-            url = ("https://comp.uefa.com/v2/coefficients?coefficientRange=SEASON&coefficientType=MEN_ASSOCIATION"
-                   f"{lang}&page=1&pagesize=60&seasonYear={yr}")
+    for rng in ("SEASON", "SEASONAL"):
+        for size in ("pagesize", "pageSize"):
+            url = (f"https://comp.uefa.com/v2/coefficients?coefficientRange={rng}&coefficientType=MEN_ASSOCIATION"
+                   f"&language=EN&page=1&{size}=60&seasonYear={season + 1}")
             r = requests.get(url, headers=hdr, timeout=30)
             if r.ok:
                 break
-            errs.append(f"{yr}{lang or ' ohne language'}: HTTP {r.status_code} {r.text[:80]!r}")
+            errs.append(f"{rng}/{size}: HTTP {r.status_code} {r.text[:260]!r}")
         if r.ok:
             break
     if not r.ok:
