@@ -179,7 +179,7 @@ select { padding-right: 28px; background-image: linear-gradient(45deg, transpare
 .mv { font-weight: 700; font-size: 13px; text-align: right; }
 .mv small { display: block; font-size: 10px; color: var(--muted); font-weight: 500; }
 
-.probbar { display: flex; height: 26px; border-radius: 9px; overflow: hidden; gap: 2px; font-size: 11px; font-weight: 800; color: #08110d; }
+.probbar { display: flex; height: 28px; border-radius: 9px; overflow: hidden; gap: 2px; font-size: 13px; font-weight: 800; color: #08110d; }
 .probbar div { display: grid; place-items: center; min-width: 3px; }
 .buckets { display: flex; gap: 6px; height: 120px; margin: 18px 0 4px; }
 .bk { flex: 1; display: flex; flex-direction: column; }
@@ -405,3 +405,6 @@ details.fold[open] > summary { border-bottom: 1px solid #ffffff0d; }
 details.fold .foldin { padding: 10px 10px 2px; }
 details.fold .foldin > .card { background: transparent; margin-bottom: 8px; }
 details.fold .foldin .kpis { margin-left: 0; margin-right: 0; }
+.kpis.big .kpi { padding: 12px 4px 10px; }
+.kpis.big .kpi b { font-size: 26px; line-height: 1.1; }
+.kpis.big .kpi span { font-size: 12.5px; }
