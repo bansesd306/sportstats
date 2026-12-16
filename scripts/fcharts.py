@@ -23,6 +23,8 @@ API = "https://api.football-charts.com/api/v1"
 HEAD = {"Accept": "application/json", "User-Agent": "statz-private-app"}
 COUNTRY = {"bl1": "germany", "pl": "england", "laliga": "spain", "seriea": "italy", "ligue1": "france"}
 KEY_GUESS = {"bl1": "germany1", "pl": "premier", "laliga": "spain1", "seriea": "italy1", "ligue1": "france1"}
+ABBR = {"dep": "deportivo", "atl": "atletico", "utd": "united", "man": "manchester", "nott": "nottingham", "a": "la"}
+PHRASE = {"ath bilbao": "athletic club", "ath madrid": "atletico madrid", "paris sg": "paris saint germain", "ein frankfurt": "eintracht frankfurt", "m gladbach": "monchengladbach"}
 STOP = {"fc", "cf", "ac", "as", "sc", "sv", "afc", "vfb", "vfl", "tsg", "rb", "ss", "ssc", "us", "ogc", "rc", "stade", "club", "de", "calcio", "1"}
 
 
@@ -35,8 +37,9 @@ def _get(path: str, **params) -> dict:
 def _norm(s: str) -> str:
     s = (s or "").lower().replace("ß", "ss").replace("ø", "o")
     s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode()
-    words = "".join(c if c.isalnum() else " " for c in s).split()
-    return " ".join(w for w in words if w not in STOP) or " ".join(words)
+    words = [ABBR.get(w, w) for w in "".join(c if c.isalnum() else " " for c in s).split()]
+    out = " ".join(w for w in words if w not in STOP) or " ".join(words)
+    return PHRASE.get(out, out)
 
 
 def _matcher(teams: dict):
@@ -53,14 +56,13 @@ def _matcher(teams: dict):
             return cache[name]
         n = _norm(name)
         tid = names.get(n)
+        if not tid and n:
+            hits = {v for k, v in names.items() if n in k or k in n}
+            tid = hits.pop() if len(hits) == 1 else None
         if not tid:
-            for k, v in names.items():
-                if n and (n in k or k in n):
-                    tid = v
-                    break
-        if not tid:
-            best = difflib.get_close_matches(n, list(names), n=1, cutoff=0.6)
-            tid = names[best[0]] if best else None
+            best = difflib.get_close_matches(n, list(names), n=2, cutoff=0.8)
+            tids = {names[x] for x in best}
+            tid = tids.pop() if len(tids) == 1 else None
         cache[name] = tid
         return tid
 
@@ -98,7 +100,7 @@ def run(data: Path, write, leagues) -> dict:
         if path.exists():
             old = json.loads(path.read_text())
             at = datetime.fromisoformat(old.get("at", "2000-01-01T00:00:00+00:00"))
-            if datetime.now(timezone.utc) - at < timedelta(hours=20):
+            if old.get("next") and datetime.now(timezone.utc) - at < timedelta(hours=20):
                 info[lg] = "aktuell"
                 continue
         if keys is None:
@@ -122,7 +124,7 @@ def run(data: Path, write, leagues) -> dict:
                 continue
             nxt.append({"hid": hid, "aid": aid, "date": m.get("match_date"), "p": [round(h), round(max(0.0, 100 - h - a)), round(a)]})
 
-        season = {}
+        season, seen = {}, {}
         proj = (_get(f"/leagues/{key}/projection/").get("projection") or {}).get("teams") or {}
         frac = sum(float(r.get("title") or 0) for r in proj.values()) <= 1.01
         for name, r in proj.items():
@@ -130,8 +132,13 @@ def run(data: Path, write, leagues) -> dict:
             if not tid:
                 miss.add(name)
                 continue
+            if tid in seen:  # zwei Namen auf ein Team: lieber weglassen als falsch anzeigen
+                miss.update({name, seen[tid]})
+                season.pop(tid, None)
+                continue
+            seen[tid] = name
             season[tid] = {"title": _pct(r.get("title"), frac), "top4": _pct(r.get("top4"), frac), "rel": _pct(r.get("bottom3"), frac), "pts": r.get("mean_pts")}
 
         write(f"{lg}/fcharts.json", {"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "key": key, "next": nxt, "season": season})
-        info[lg] = {"spiele": len(nxt), "teams": len(season), **({"ohne_zuordnung": sorted(miss)} if miss else {})}
+        info[lg] = {"spiele": len(nxt), "roh": len(fixtures), **({"felder": sorted(fixtures[0])[:12]} if fixtures and not nxt else {}), "teams": len(season), **({"ohne_zuordnung": sorted(miss)} if miss else {})}
     return info
