@@ -467,6 +467,13 @@ async function histOf(tid, matches) {
   for (const m of matches || []) if (m.finished && m.hg != null && (m.hid === tid || m.aid === tid)) by.set(m.id, [m.kickoff.slice(0, 10), league().name, m.hid, m.aid, m.hg, m.ag, m.id, null]);
   return { f, games: [...by.values()].sort((x, y) => x[0].localeCompare(y[0])), names: f?.t || {} };
 }
+// Wappen für beliebige Gegner: Ligateams aus teams.json, sonst ESPN-Logo nach Team-ID, bei Fehler der Kurzname
+function crestOf(id, name, teams) {
+  const t = teams[id];
+  if (t) return crest(t, "md");
+  const nm = esc(name || "?");
+  return `<img class="crest md" loading="lazy" referrerpolicy="no-referrer" src="https://a.espncdn.com/i/teamlogos/soccer/500/${esc(id)}.png" alt="${nm}" title="${nm}" onerror="this.outerHTML='<span class=&quot;small muted&quot;>${nm.replace(/'/g, "")}</span>'">`;
+}
 const resOf = (g, tid) => { const my = g[2] === tid ? g[4] : g[5], op = g[2] === tid ? g[5] : g[4]; if (my !== op) return my > op ? "W" : "L"; if (g[7]) { const [x, y] = g[7].split(":").map(Number); return (g[2] === tid ? x > y : y > x) ? "W" : "L"; } return "D"; };
 const resOf90 = (g, tid) => { const my = g[2] === tid ? g[4] : g[5], op = g[2] === tid ? g[5] : g[4]; return my > op ? "W" : my < op ? "L" : "D"; };
 const dDate = (s) => new Date(s + "T12:00:00").toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "2-digit" });
@@ -517,17 +524,17 @@ async function vorbericht(m, h, a, colors, teams, matches, done) {
   }
 
   // Fakten
-  const facts = h2hFacts(all, m, hn, an).concat(seasonFacts(der, m, hn, an));
-  if (facts.length) out += `<div class="h">Auffällig</div><div class="card tight list facts">${facts.slice(0, 9).map((f) => `<div class="li"><span class="fi">${f[0]}</span><span class="grow">${f[1]}</span></div>`).join("")}</div>`;
+  const facts = h2hFacts(all, m, h, a).concat(seasonFacts(der, m, h, a));
+  if (facts.length) out += `<div class="h">Auffällig</div><div class="card tight list facts">${facts.slice(0, 10).map(([t, tone, ic, txt]) => `<div class="li t${tone}"><span class="fi">${t ? crest(t, "md") : ic}</span><span class="grow">${txt}</span></div>`).join("")}</div>`;
 
   // Form in allen Wettbewerben
   const formCard = (T, t, tid, c) => {
     const gs = T.games.filter((g) => g[0] < cut && g[6] !== m.id).slice(-6).reverse();
     if (!gs.length) return "";
     return `<div class="card tight list"><div class="li" style="gap:10px">${crest(t, "sm")}<b class="grow ell">${esc(t.short || t.name)}</b>${formHtml(gs.slice().reverse().map((g) => resOf(g, tid)), 6)}</div>
-      ${gs.map((g) => { const home = g[2] === tid, oid = home ? g[3] : g[2], o = teams[oid] || { short: T.names[oid] || "?" }; const inLg = matches.some((x) => x.id === g[6]);
-        return `<${inLg ? `a href="#/${S.lg}/spiel/${g[6]}"` : "div"} class="li frow ${inLg ? "tap" : ""}"><span class="tiny dim" style="width:58px">${dDate(g[0])}</span><span class="tiny muted ell" style="width:54px">${esc(compShort(g[1]))}</span>
-          <span class="grow ell small">${home ? "" : "@ "}${esc(o.short || o.name || "")}</span><span class="sc ${resOf(g, tid)}">${home ? g[4] : g[5]}:${home ? g[5] : g[4]}${g[7] ? "*" : ""}</span></${inLg ? "a" : "div"}>`; }).join("")}</div>`;
+      ${gs.map((g) => { const home = g[2] === tid, oid = home ? g[3] : g[2]; const inLg = matches.some((x) => x.id === g[6]);
+        return `<${inLg ? `a href="#/${S.lg}/spiel/${g[6]}"` : "div"} class="li frow ${inLg ? "tap" : ""}"><span class="tiny dim" style="width:58px">${dDate(g[0])}</span><span class="tiny muted ell" style="width:62px">${esc(compShort(g[1]))}</span>
+          <span class="grow row opp">${home ? "" : `<span class="tiny dim">@</span>`}${crestOf(oid, T.names[oid] || H.names[oid] || A.names[oid], teams)}</span><span class="sc ${resOf(g, tid)}">${home ? g[4] : g[5]}:${home ? g[5] : g[4]}${g[7] ? "*" : ""}</span></${inLg ? "a" : "div"}>`; }).join("")}</div>`;
   };
   const fH = formCard(H, h, m.hid), fA = formCard(A, a, m.aid);
   if (fH || fA) out += `<div class="h">Form · alle Wettbewerbe</div>${fH}${fA}<p class="note">* nach Elfmeterschießen</p>`;
@@ -549,73 +556,69 @@ async function vorbericht(m, h, a, colors, teams, matches, done) {
   return out;
 }
 
-function h2hFacts(all, m, hn, an) {
-  // all: Duelle vor dem Spiel, neueste zuerst
+// Fakten: [Wappen-Team oder null, Ton ("g" gut, "r" schlecht, "y" mittelmäßig, "n" ohne Wertung), Symbol, Text ohne Vereinsnamen als Satzanfang]
+function h2hFacts(all, m, h, a) {
   const F = [];
   if (!all.length) return F;
-  const N = (tid) => (tid === m.hid ? hn : an), other = (tid) => (tid === m.hid ? m.aid : m.hid);
+  const hn = h.short || h.name, an = a.short || a.name;
+  const T = (tid) => (tid === m.hid ? h : a), N = (tid) => (tid === m.hid ? hn : an), other = (tid) => (tid === m.hid ? m.aid : m.hid);
   const last = all[0];
   for (const tid of [m.hid, m.aid]) {
     let unb = 0, wl = 0, ws = 0;
     for (const g of all) { if (resOf90(g, tid) !== "L") unb++; else break; }
     for (const g of all) { if (resOf90(g, tid) !== "W") wl++; else break; }
     for (const g of all) { if (resOf90(g, tid) === "W") ws++; else break; }
-    if (ws >= 3) F.push(["🔥", `<b>${esc(N(tid))}</b> hat die letzten <b>${ws}</b> Duelle alle gewonnen.`]);
-    else if (unb >= 4 && unb > ws) F.push(["🛡️", `<b>${esc(N(tid))}</b> ist seit <b>${unb}</b> Duellen gegen ${esc(N(other(tid)))} ungeschlagen.`]);
+    if (ws >= 3) F.push([T(tid), "g", "🔥", `gewann die letzten <b>${ws}</b> Duelle gegen ${esc(N(other(tid)))} alle.`]);
+    else if (unb >= 4 && unb > ws) F.push([T(tid), "g", "🛡️", `ist seit <b>${unb}</b> Duellen gegen ${esc(N(other(tid)))} ungeschlagen.`]);
     if (wl >= 4) {
       const lw = all.find((g) => resOf90(g, tid) === "W");
-      F.push(["⏳", `<b>${esc(N(tid))}</b> wartet seit <b>${wl}</b> Duellen auf einen Sieg${lw ? ` – zuletzt am ${dDate(lw[0])} (${lw[4]}:${lw[5]}, ${esc(compShort(lw[1]))})` : all.length === wl ? ` – noch nie gewonnen seit ${seasonOf(all[all.length - 1][0])}` : ""}.`]);
+      F.push([T(tid), "r", "⏳", `wartet seit <b>${wl}</b> Duellen auf einen Sieg${lw ? ` – zuletzt am ${dDate(lw[0])} (${lw[4]}:${lw[5]}, ${esc(compShort(lw[1]))})` : ""}.`]);
     }
   }
-  // Höchste Siege
   for (const tid of [m.hid, m.aid]) {
     const best = all.filter((g) => resOf90(g, tid) === "W").sort((x, y) => Math.abs(y[4] - y[5]) - Math.abs(x[4] - x[5]) || y[0].localeCompare(x[0]))[0];
-    if (best && Math.abs(best[4] - best[5]) >= 3) F.push(["💥", `Höchster Sieg von <b>${esc(N(tid))}</b>: ${best[4]}:${best[5]} am ${dDate(best[0])} (${esc(compShort(best[1]))}).`]);
+    if (best && Math.abs(best[4] - best[5]) >= 3) F.push([T(tid), "g", "💥", `Höchster Sieg im Duell: <b>${best[4]}:${best[5]}</b> am ${dDate(best[0])} (${esc(compShort(best[1]))}).`]);
   }
-  // Heimbilanz des Gastgebers
   const hg = all.filter((g) => g[2] === m.hid);
   if (hg.length >= 3) {
-    const w = hg.filter((g) => g[4] > g[5]).length, d = hg.filter((g) => g[4] === g[5]).length;
-    F.push(["🏟️", `Zuhause gegen ${esc(an)}: <b>${w}</b> Siege, <b>${d}</b> Remis, <b>${hg.length - w - d}</b> Niederlagen für ${esc(hn)}.`]);
+    const w = hg.filter((g) => g[4] > g[5]).length, d = hg.filter((g) => g[4] === g[5]).length, l = hg.length - w - d;
+    F.push([h, w > l ? "g" : w < l ? "r" : "y", "🏟️", `Heimbilanz gegen ${esc(an)}: <b>${w}</b> Siege, <b>${d}</b> Remis, <b>${l}</b> Niederlagen.`]);
   }
-  // Tore in den letzten 10 Duellen
   const l10 = all.slice(0, 10);
   if (l10.length >= 4) {
     const btts = l10.filter((g) => g[4] && g[5]).length, o25 = l10.filter((g) => g[4] + g[5] > 2).length;
-    F.push(["⚽", `In <b>${o25}</b> der letzten ${l10.length} Duelle fielen mehr als 2 Tore, in <b>${btts}</b> trafen beide Teams.`]);
+    F.push([null, "n", "⚽", `In <b>${o25}</b> der letzten ${l10.length} Duelle fielen mehr als 2 Tore, in <b>${btts}</b> trafen beide Teams.`]);
   }
-  // Pokal / Europa
   const cups = all.filter((g) => !isLeague(g[1]));
   if (cups.length) {
     const byC = {}; cups.forEach((g) => (byC[g[1]] = (byC[g[1]] || 0) + 1));
-    F.push(["🏆", `Außerhalb der Liga trafen sie <b>${cups.length}</b>-mal aufeinander (${Object.entries(byC).map(([c, n]) => `${esc(c)} ${n}×`).join(", ")}), zuletzt am ${dDate(cups[0][0])}: ${cups[0][4]}:${cups[0][5]}${cups[0][7] ? ` (i.E. ${cups[0][7]})` : ""}.`]);
+    F.push([null, "n", "🏆", `Außerhalb der Liga trafen sie <b>${cups.length}</b>-mal aufeinander (${Object.entries(byC).map(([c, n]) => `${esc(c)} ${n}×`).join(", ")}), zuletzt am ${dDate(cups[0][0])}: ${cups[0][4]}:${cups[0][5]}${cups[0][7] ? ` (i.E. ${cups[0][7]})` : ""}.`]);
   }
-  // Häufigstes Ergebnis
   const cnt = {}; all.forEach((g) => { const k = g[2] === m.hid ? `${g[4]}:${g[5]}` : `${g[5]}:${g[4]}`; cnt[k] = (cnt[k] || 0) + 1; });
   const top = Object.entries(cnt).sort((x, y) => y[1] - x[1])[0];
-  if (top && top[1] >= 3) F.push(["🔁", `Häufigstes Ergebnis aus Sicht von ${esc(hn)}: <b>${top[0]}</b> (${top[1]}-mal).`]);
-  if (last) F.push(["🕘", `Letztes Duell: ${dDate(last[0])}, ${esc(compShort(last[1]))}, ${last[2] === m.hid ? esc(hn) : esc(an)} – ${last[2] === m.hid ? esc(an) : esc(hn)} <b>${last[4]}:${last[5]}</b>${last[7] ? ` (i.E. ${last[7]})` : ""}.`]);
+  if (top && top[1] >= 3) F.push([null, "n", "🔁", `Häufigstes Ergebnis aus Sicht von ${esc(hn)}: <b>${top[0]}</b> (${top[1]}-mal).`]);
+  if (last) F.push([null, "n", "🕘", `Letztes Duell: ${dDate(last[0])}, ${esc(compShort(last[1]))}, ${last[2] === m.hid ? esc(hn) : esc(an)} – ${last[2] === m.hid ? esc(an) : esc(hn)} <b>${last[4]}:${last[5]}</b>${last[7] ? ` (i.E. ${last[7]})` : ""}.`]);
   return F;
 }
 
-// Saisonwerte, bei denen ein Team zu den Top 3 (oder Letzten) der Liga gehört
+// Saisonwerte, bei denen ein Team zur Liga-Spitze gehört. Ton: g = gut, r = schlecht, y = Mittelfeld, n = ohne Wertung (weiß)
 const SEASON_FACTS = [
-  ["ptsLostFromLead", "Punkte nach Führung verspielt", 1, "😬"], ["ptsFromBehind", "Punkte nach Rückstand geholt", 0, "💪"],
-  ["cleanSheets", "Spiele ohne Gegentor", 0, "🧤"], ["failedToScore", "Spiele ohne eigenes Tor", 1, "🚫"],
-  ["lateGoals", "Tore ab der 76. Minute", 0, "⏱️"], ["lateConceded", "Gegentore ab der 76. Minute", 1, "⏱️"],
-  ["btts", "Spiele, in denen beide Teams trafen", 0, "⚽"], ["firstGoal", "Spiele mit dem 1:0", 0, "1️⃣"],
+  ["ptsLostFromLead", "Punkte nach Führung verspielt", "r"], ["ptsFromBehind", "Punkte nach Rückstand geholt", "g"],
+  ["cleanSheets", "Spiele ohne Gegentor", "g"], ["failedToScore", "Spiele ohne eigenes Tor", "r"],
+  ["lateGoals", "Tore ab der 76. Minute", "g"], ["lateConceded", "Gegentore ab der 76. Minute", "r"],
+  ["btts", "Spiele, in denen beide Teams trafen", "n"], ["firstGoal", "Spiele mit dem 1:0", "g"],
 ];
-function seasonFacts(der, m, hn, an) {
+function seasonFacts(der, m, h, a) {
   const T = der?.teams; if (!T) return [];
   const all = Object.entries(T), F = [];
-  for (const [team, nm] of [[m.home, hn], [m.away, an]]) {
+  for (const [team, t] of [[m.home, h], [m.away, a]]) {
     const me = T[team]; if (!me) continue;
     const st = me.streak;
-    if (st?.len >= 3) F.push(["📈", `<b>${esc(nm)}</b> hat in der Liga ${st.len}-mal in Folge ${{ W: "gewonnen", D: "remis gespielt", L: "verloren" }[st.type]}.`]);
-    for (const [k, l, bad, ic] of SEASON_FACTS) {
+    if (st?.len >= 3) F.push([t, st.type === "W" ? "g" : st.type === "L" ? "r" : "y", "📈", `${{ W: "gewann", D: "spielte", L: "verlor" }[st.type]} in der Liga <b>${st.len}</b>-mal in Folge${st.type === "D" ? " remis" : ""}.`]);
+    for (const [k, l, tone] of SEASON_FACTS) {
       if (me[k] == null) continue;
       const rk = 1 + all.filter(([, x]) => (x[k] ?? -1) > me[k]).length;
-      if (rk <= (k === "ptsLostFromLead" ? 3 : 2) && me[k] > 0) F.push([ic, `<b>${esc(nm)}</b>: <b>${me[k]}</b> ${l} – ${rk === 1 ? "<b>Liga-Höchstwert</b>" : `Platz ${rk} der Liga`}.`]);
+      if (rk <= (k === "ptsLostFromLead" ? 3 : 2) && me[k] > 0) F.push([t, tone, "📊", `<b>${me[k]}</b> ${l} – ${rk === 1 ? "<b>Liga-Höchstwert</b>" : `Platz ${rk} der Liga`}.`]);
     }
   }
   return F;
@@ -1778,7 +1781,7 @@ async function vMehr() {
   return facts + lex + `<div class="h">Datenstand</div><div class="card tight list">${src || `<div class="kv muted">Noch keine Daten</div>`}</div>
     <div class="h">Woher die Daten kommen</div><div class="card small" style="line-height:1.6">Spiele, Aufstellungen, Spielstatistiken, Kader und Schüsse: ESPN.<br>Bundesliga-Laufdaten, offizielles xG und Formationen: bundesliga.com.<br>Schlagzeilen: RSS-Feeds von kicker, Sportschau, 11FREUNDE, BBC und ESPN.<br>xG, xA, xPts: eigenes Modell, trainiert auf 6.400 Schüssen aus StatsBomb Open Data.<br>Marktwerte und Fotos: Transfermarkt-Datensatz von dcaribou (Stand Juni 2026).<br>Zweikämpfe, Kopfballduelle und Tacklings: StatsHub, täglich über Claude abgerufen.<br>Zweitmeinung bei den Prognosen: football-charts.com.<br>Elo, Prognosen, Serien: eigene Berechnung.</div>
     <div class="h">Daten holen (FotMob, Sofascore)</div><a class="card tap" style="display:block" href="upload.html"><b style="color:var(--accent)">GitHub-Schlüssel für den Knopf eintragen →</b><div class="small muted" style="margin-top:4px">Einmalig, damit der Knopf die Daten selbst speichern kann.</div></a><a class="card tap" style="display:block" href="import.html"><b style="color:var(--accent)">Daten holen →</b><div class="small muted" style="margin-top:4px">Lesezeichen, mit dem du Statistikseiten selbst an Statz übergibst.</div></a>
-    <div class="h">Version</div><div class="card small">App-Stand 17.12. 00:00 UTC</div>
+    <div class="h">Version</div><div class="card small">App-Stand 17.12. 00:20 UTC</div>
     <div class="h">Als App installieren</div>${isApp() ? `<div class="card small">✓ Statz läuft als App, ohne Browser-Leiste.</div>` : `${installPrompt ? `<button class="card tap" style="width:100%;text-align:center;font-weight:800;color:var(--accent)" data-install>Statz als App installieren</button>` : ""}<div class="card small" style="line-height:1.6">Dann liegt Statz als eigenes Symbol auf dem Startbildschirm und öffnet sich ohne Chrome-Leiste.<br><b>Android:</b> in Chrome oben rechts auf ⋮ tippen, dann „App installieren“ (oder „Zum Startbildschirm hinzufügen“ → „Installieren“).<br><b>iPhone:</b> in Safari auf Teilen tippen, dann „Zum Home-Bildschirm“.</div>`}`;
 }
 
