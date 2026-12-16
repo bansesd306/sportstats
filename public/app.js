@@ -2,12 +2,22 @@
 
 /* ================================================================ Grundlagen */
 const LEAGUES = [
-  { id: "bl1", name: "Bundesliga", zones: { cl: 4, el: 5, ecl: 6, playoff: 16, rel: 17 }, games: 34 },
-  { id: "pl", name: "Premier League", zones: { cl: 5, el: 6, ecl: 7, rel: 18 }, games: 38 },
-  { id: "laliga", name: "La Liga", zones: { cl: 5, el: 6, ecl: 7, rel: 18 }, games: 38 },
-  { id: "seriea", name: "Serie A", zones: { cl: 4, el: 5, ecl: 6, rel: 18 }, games: 38 },
-  { id: "ligue1", name: "Ligue 1", zones: { cl: 4, el: 5, ecl: 6, playoff: 16, rel: 17 }, games: 34 },
+  // Startplätze für die Saison 2027/28 (Grundverteilung, ohne Zusatzplätze). cup = Pokal mit Europa-League-Platz.
+  { id: "bl1", name: "Bundesliga", cc: "GER", country: "Deutschland", cup: "DFB-Pokal", zones: { cl: 4, el: 5, ecl: 6, playoff: 16, rel: 17 }, games: 34 },
+  { id: "pl", name: "Premier League", cc: "ENG", country: "England", cup: "FA Cup", cup2: "Ligapokal (Conference League)", zones: { cl: 4, el: 5, ecl: 6, rel: 18 }, games: 38 },
+  { id: "laliga", name: "La Liga", cc: "ESP", country: "Spanien", cup: "Copa del Rey", zones: { cl: 4, el: 5, ecl: 6, rel: 18 }, games: 38 },
+  { id: "seriea", name: "Serie A", cc: "ITA", country: "Italien", cup: "Coppa Italia", zones: { cl: 4, el: 5, ecl: 6, rel: 18 }, games: 38 },
+  { id: "ligue1", name: "Ligue 1", cc: "FRA", country: "Frankreich", cup: "Coupe de France", zones: { cl: 4, el: 5, ecl: 6, playoff: 16, rel: 17 }, games: 34 },
 ];
+// Pokalwettbewerbe: eigene Daten unter data/<id>/ (gleiches Format wie die Ligen, md = Runde)
+const CUPS = [
+  { id: "ucl", name: "Champions League", short: "CL", isCup: true, uefa: true },
+  { id: "uel", name: "Europa League", short: "EL", isCup: true, uefa: true },
+  { id: "uecl", name: "Conference League", short: "ECL", isCup: true, uefa: true },
+  { id: "dfb", name: "DFB-Pokal", short: "Pokal", isCup: true },
+];
+const COMPS = [...LEAGUES, ...CUPS];
+const isCup = () => !!league().isCup;
 const TABS = [
   ["spiele", "Spiele", '<path d="M8 3v3M16 3v3M3.5 9h17M5 5h14a1.5 1.5 0 0 1 1.5 1.5v12A1.5 1.5 0 0 1 19 20H5a1.5 1.5 0 0 1-1.5-1.5v-12A1.5 1.5 0 0 1 5 5z"/>'],
   ["tabelle", "Tabelle", '<path d="M4 5h16M4 10h16M4 15h16M4 20h10"/>'],
@@ -31,7 +41,7 @@ const f2 = (n) => (n == null || isNaN(n) ? "–" : (+n).toFixed(2));
 const int = (n) => (n == null || isNaN(n) ? "–" : Math.round(n).toLocaleString("de-DE"));
 const pctf = (a, b) => (b ? Math.round((a / b) * 100) + "%" : "–");
 const sign = (n, d = 1) => (n == null || isNaN(n) ? "–" : (n > 0 ? "+" : "") + (+n).toFixed(d));
-const league = () => LEAGUES.find((l) => l.id === S.lg) || LEAGUES[0];
+const league = () => COMPS.find((l) => l.id === S.lg) || LEAGUES[0];
 
 async function load(path, fresh = false) {
   if (!fresh && cache[path]) return cache[path];
@@ -147,7 +157,7 @@ const posGroup = (p) => (p === "G" || p === "GK" ? "G" : /^(D|CD|LB|RB|CB|LWB|RW
 /* ================================================================ Router */
 function route() {
   const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean);
-  if (parts[0] && LEAGUES.some((l) => l.id === parts[0])) {
+  if (parts[0] && COMPS.some((l) => l.id === parts[0])) {
     if (S.lg !== parts[0]) { S.lg = parts[0]; localStorage.setItem("lg", S.lg); }
     parts.shift();
   }
@@ -171,10 +181,11 @@ async function render() {
   $("#top").innerHTML = detail
     ? `<div class="top-row"><button class="back" data-back>${icon('<path d="M15 18l-6-6 6-6"/>')}</button><div class="top-title" id="ttl"></div></div>`
     : `<div class="top-row"><div class="brand"><span class="logo">${icon('<circle cx="12" cy="12" r="9"/><path d="M12 7l4 3-1.5 4.5h-5L8 10z"/>')}</span><span>Stat<b>z</b></span></div><a class="getdata" href="import.html">${icon('<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>')}Daten holen</a></div>
-       <nav class="leagues">${LEAGUES.map((l) => `<button class="lg ${l.id === S.lg ? "on" : ""}" data-lg="${l.id}">${l.name}</button>`).join("")}</nav>`;
+       <nav class="leagues">${LEAGUES.map((l) => `<button class="lg ${l.id === S.lg ? "on" : ""}" data-lg="${l.id}">${l.name}</button>`).join("")}<span class="lgsep"></span>${CUPS.map((l) => `<button class="lg cupb ${l.id === S.lg ? "on" : ""}" data-lg="${l.id}">${l.name}</button>`).join("")}</nav>`;
   const v = $("#view");
   if (!v.innerHTML) v.innerHTML = `<div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div>`;
-  const fn = { spiele: vSpiele, spiel: vSpiel, tabelle: vTabelle, team: vTeam, spieler: vSpieler, stats: vStats, prognose: vPrognose, news: vNews, mehr: vMehr, vergleich: vVergleich, rang: vRang }[view] || vSpiele;
+  const cupBlocked = isCup() && ["stats", "prognose", "news", "team", "rang", "vergleich", "spieler"].includes(view);
+  const fn = cupBlocked ? vCupNoData : { spiele: vSpiele, spiel: vSpiel, tabelle: vTabelle, team: vTeam, spieler: vSpieler, stats: vStats, prognose: vPrognose, news: vNews, mehr: vMehr, vergleich: vVergleich, rang: vRang }[view] || vSpiele;
   const oldSc = $(".mdbar .scroller"), keep = oldSc && v.dataset.view === view ? oldSc.scrollLeft : null;
   const segKeep = v.dataset.view === view ? [...document.querySelectorAll(".seg, .leagues")].map((x) => x.scrollLeft) : [];
   // Ladebalken oben, falls das Laden spürbar dauert (erstes Öffnen einer Datei übers Handynetz)
@@ -210,18 +221,22 @@ function matchCard(m, teams) {
   let mid;
   if (m.state === "pre") mid = `<div class="kick">${timeStr(m)}</div>${m.timeValid === false ? `<div class="sub">Termin offen</div>` : ""}`;
   else mid = `<div class="score ${live ? "live" : ""}">${m.hg ?? "–"}:${m.ag ?? "–"}</div>
-      <div class="sub">${live ? `<span class="badge live">● ${esc(m.clock || "Live")}</span>` : m.xg?.[0] != null ? `xG ${f1(m.xg[0])}:${f1(m.xg[1])}` : esc(m.statusText || "")}</div>`;
-  const hl = m.finished && m.hg < m.ag, al = m.finished && m.ag < m.hg;
+      <div class="sub">${live ? `<span class="badge live">● ${esc(m.clock || "Live")}</span>` : m.pens ? `i. E. ${m.pens[0]}:${m.pens[1]}` : m.aet ? "n. V." : m.xg?.[0] != null ? `xG ${f1(m.xg[0])}:${f1(m.xg[1])}` : esc(m.statusText || "")}</div>`;
+  const lost = (tid) => (m.tie?.winner ? (m.leg === 2 || m.tie.done) && m.tie.winner !== tid : m.winner ? m.winner !== tid : null);
+  let hl = m.finished && m.hg < m.ag, al = m.finished && m.ag < m.hg;
+  if (m.finished && (m.winner || m.tie?.winner) && (m.pens || m.leg === 2)) { hl = !!lost(m.hid); al = !!lost(m.aid); }
   const red = (n) => (n ? `<span class="redcard"></span>`.repeat(Math.min(n, 3)) : "");
-  return `<a class="card match tap" href="#/${S.lg}/spiel/${m.id}">
+  const tieLine = m.tie && m.leg === 2 && m.tie.agg ? `<div class="tieline">Gesamt ${m.hid === m.tie.a ? m.tie.agg[0] : m.tie.agg[1]}:${m.hid === m.tie.a ? m.tie.agg[1] : m.tie.agg[0]}${m.tie.winner ? ` · weiter: ${esc((teams[m.tie.winner] || {}).short || "")}` : ""}</div>` : m.tie && m.leg ? `<div class="tieline">${m.leg}. Spiel${m.leg === 1 ? " (Hinspiel)" : ""}</div>` : "";
+  return `<a class="card match tap ${tieLine ? "hastie" : ""}" href="#/${S.lg}/spiel/${m.id}">
     <div class="nm hm"><span class="${hl ? "loser" : ""}">${esc(h.short || h.name)}</span>${red(m.reds?.[0])}</div>
     <div class="cr">${crest(h)}</div>
     <div class="mid">${mid}</div>
     <div class="cr">${crest(a)}</div>
-    <div class="nm a">${red(m.reds?.[1])}<span class="${al ? "loser" : ""}">${esc(a.short || a.name)}</span></div></a>`;
+    <div class="nm a">${red(m.reds?.[1])}<span class="${al ? "loser" : ""}">${esc(a.short || a.name)}</span></div>${tieLine}</a>`;
 }
 
 async function vSpiele() {
+  if (isCup()) return vSpieleCup();
   const { teams, matches, curMd } = await base();
   if (!matches.length) return `<div class="empty">Noch keine Spiele geladen. Der Datenjob läuft gleich wieder.</div>`;
   const mds = [...new Set(matches.map((m) => m.md))].sort((a, b) => a - b);
@@ -305,13 +320,15 @@ async function vSpiel(id) {
   const scoreTxt = m.state === "pre" ? `<div class="kick" style="font-size:22px">${timeStr(m)}</div>` : `<div class="big ${m.state === "in" ? "pos" : ""}">${m.hg}:${m.ag}</div>`;
   const hero = `<div class="hero" style="--c1:${colors[0]}40;--c2:${colors[1]}40">
     <div class="teams">
-      <a href="#/${S.lg}/team/${m.hid}">${crest(h, "lg2")}<div class="tn">${esc(h.short || h.name)}</div></a>
+      <a href="${teamHref(h, m.hid)}">${crest(h, "lg2")}<div class="tn">${esc(h.short || h.name)}</div></a>
       <div>${scoreTxt}<div class="sub">${m.state === "in" ? `<span class="badge live">● ${esc(m.clock || "Live")}</span>` : m.state === "post" ? "Endstand" : m.timeValid === false ? "Termin offen" : dt(m.kickoff, { weekday: "short", day: "numeric", month: "short" })}</div></div>
-      <a href="#/${S.lg}/team/${m.aid}">${crest(a, "lg2")}<div class="tn">${esc(a.short || a.name)}</div></a>
+      <a href="${teamHref(a, m.aid)}">${crest(a, "lg2")}<div class="tn">${esc(a.short || a.name)}</div></a>
     </div>
     ${goals.length ? `<div class="scorers"><div>${sc("home")}</div><div>${sc("away")}</div></div>` : ""}
-    <div class="meta">${m.md}. Spieltag · ${m.timeValid === false ? "Termin offen" : dt(m.kickoff, { weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}${det?.venue ? " · " + esc(det.venue) : ""}${det?.attendance ? ` · ${int(det.attendance)} Zuschauer` : ""}</div></div>`;
+    ${m.tie?.agg && m.leg === 2 ? `<div class="meta"><b>Gesamt ${m.hid === m.tie.a ? m.tie.agg.join(":") : m.tie.agg.slice().reverse().join(":")}</b>${m.pens ? ` · i. E. ${m.pens.join(":")}` : ""}</div>` : m.pens ? `<div class="meta"><b>i. E. ${m.pens.join(":")}</b></div>` : ""}
+    <div class="meta">${isCup() ? `${esc(league().name)} · ${esc(m.round || "")}${m.tie && m.leg ? ` · ${m.leg === 1 ? "Hinspiel" : "Rückspiel"}` : ""}` : `${m.md}. Spieltag`} · ${m.timeValid === false ? "Termin offen" : dt(m.kickoff, { weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}${det?.venue ? " · " + esc(det.venue) : ""}${det?.attendance ? ` · ${int(det.attendance)} Zuschauer` : ""}</div></div>`;
 
+  if ((m.state === "pre" || !det) && isCup()) return hero + (await cupPreview(m, h, a)) + (await vorbericht(m, h, a, colors, teams, matches, false).catch(() => ""));
   if (m.state === "pre" || !det) return hero + (await vorbericht(m, h, a, colors, teams, matches, false)) + (dm?.lineup ? await dflLineups(dm, h, a, colors, true) : "");
 
   const tabs = [["info", "Übersicht"], ["stats", "Statistiken"], ["schuesse", "Schüsse & xG"], ["aufstellung", "Aufstellungen"], ["vergleich", "Direkter Vergleich"]];
@@ -665,6 +682,7 @@ const formHtml = (res, n = 5) => `<span class="form">${(res || []).slice(-n).map
 const teamCell = (t) => `<td class="l teamc"><div class="row">${crest(t, "sm")}<span class="ell">${esc(t?.short || t?.name || "")}</span></div></td>`;
 
 async function vTabelle() {
+  if (isCup()) return vCupTabelle();
   const { teams, matches } = await base();
   const half = league().games / 2;
   const modes = [["gesamt", "Gesamt"], ["heim", "Heim"], ["auswaerts", "Auswärts"], ["form", "Formtabelle"], ["hin", "Hinrunde"], ["rueck", "Rückrunde"], ["xg", "xG-Tabelle"], ["fair", "Fairplay"]];
@@ -701,8 +719,9 @@ async function vTabelle() {
       pre = `<div class="toggle" style="margin-bottom:10px">${[5, 10].map((n) => `<button class="${S.formN === n ? "on" : ""}" data-formn="${n}">Letzte ${n} Spiele</button>`).join("")}</div>`;
     }
     const rows = computeTable(matches, teams, filter);
+    const ez = mode === "gesamt" ? await europaState(rows) : null;
     if (mode === "rueck" && !rows.some((r) => r.p)) return seg + `<div class="empty">Die Rückrunde hat noch nicht begonnen.</div>`;
-    const posCell = (r) => `<td class="l">${mode === "gesamt" ? `<span class="zone ${zoneOf(r.pos)}"></span>` : ""}${r.pos}</td>`;
+    const posCell = (r) => `<td class="l">${ez ? zoneHtml(r.pos, ez) : ""}${r.pos}</td>`;
     const diffCell = (r) => `<td class="${r.gd > 0 ? "pos" : r.gd < 0 ? "neg" : ""}">${sign(r.gd, 0)}</td>`;
     const fres = (r) => (mode === "gesamt" ? formOf[r.id] : r.res);
     if (S.tblView === "kompakt") {
@@ -723,8 +742,7 @@ async function vTabelle() {
       body = rows.map((r) => `<tr class="tap" data-go="#/${S.lg}/team/${r.id}">${posCell(r)}${fullCell(r.t)}<td>${r.p}</td><td>${r.gf}:${r.ga}</td>${diffCell(r)}<td><b>${r.pts}</b></td></tr>`).join("");
     }
     if (mode === "gesamt") {
-      const z = league().zones;
-      post = `<div class="zlegend"><span><span class="zone z-cl"></span>Champions League</span><span><span class="zone z-el"></span>Europa League</span><span><span class="zone z-ecl"></span>Conference League</span>${z.playoff ? `<span><span class="zone z-pl"></span>Relegation</span>` : ""}<span><span class="zone z-rel"></span>Abstieg</span></div>`;
+      post = europaNote(ez);
     }
   }
   const views = [["normal", "Normal"], ["erweitert", "Erweitert"]];
@@ -732,6 +750,162 @@ async function vTabelle() {
   const colg = cols ? `<colgroup>${cols.map((w) => `<col${w ? ` style="width:${w}px"` : ""}>`).join("")}</colgroup>` : "";
   const cls = wide ? "tbl wide" : `tbl fit ${S.tblView === "kompakt" && !["xg", "fair"].includes(mode) ? "compact" : ""}`;
   return seg + vsw + pre + `<div class="tblwrap ${wide ? "scroll" : ""}"><table class="${cls}">${colg}<thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>` + post + (wide ? `<p class="note">In der erweiterten Ansicht kannst du seitlich wischen, Platz und Team bleiben stehen.</p>` : "") + `<p class="note">Tippe auf einen Spaltenkopf zum Sortieren (nochmal tippen dreht die Reihenfolge um), auf ein Team für alle Details.</p>`;
+}
+
+/* ================================================================ Pokale & Europa-Plätze */
+const teamHref = (t, id) => (!isCup() ? `#/${S.lg}/team/${id}` : t?.lg ? `#/${t.lg}/team/${id}` : `#/${S.lg}/tabelle`);
+function vCupNoData() {
+  return `<div class="empty">Für ${esc(league().name)} gibt es bisher Spiele, Ergebnisse und die Tabelle. Statistiken, Prognosen und News kommen später dazu.</div>
+    <div class="toggle" style="justify-content:center"><button data-go="#/${S.lg}/spiele">Spiele</button><button data-go="#/${S.lg}/tabelle">Tabelle</button></div>`;
+}
+async function vSpieleCup() {
+  const { teams, matches, curMd } = await base();
+  if (!matches.length) return `<div class="empty">Noch keine Spiele für ${esc(league().name)} geladen. Der Datenjob holt sie beim nächsten Lauf.</div>`;
+  const mds = [...new Set(matches.map((m) => m.md))].sort((a, b) => a - b);
+  let md = S.md[S.lg] ?? curMd ?? mds[0];
+  if (!mds.includes(md)) md = mds[0];
+  S.md[S.lg] = md;
+  const lab = {}, full = {};
+  for (const m of matches) { lab[m.md] ??= m.rshort || m.md; full[m.md] ??= m.round || `${m.md}. Runde`; }
+  const list = matches.filter((m) => m.md === md).sort((a, b) => a.kickoff.localeCompare(b.kickoff));
+  let last = "", out = "";
+  for (const m of list) {
+    const d = m.timeValid === false && m.state === "pre" ? "Termin noch offen" : dayStr(m);
+    if (d !== last) { out += `<div class="dayhead">${esc(d)}</div>`; last = d; }
+    out += matchCard(m, teams);
+  }
+  const i = mds.indexOf(md);
+  return `<div class="mdbar">
+      <button class="arrow" data-md="${mds[Math.max(0, i - 1)]}">‹</button>
+      <div class="scroller">${mds.map((x) => `<button class="md wide ${x === md ? "on" : ""} ${x === curMd ? "cur" : ""}" data-md="${x}">${esc(lab[x])}</button>`).join("")}</div>
+      <button class="arrow" data-md="${mds[Math.min(mds.length - 1, i + 1)]}">›</button></div>
+    <div class="h">${esc(full[md])}<span class="grow"></span>${md === curMd ? `<span class="badge live">aktuell</span>` : ""}</div>${out}
+    <p class="note">Tippe auf ein Spiel für Statistiken, Schusskarte und Aufstellungen. Bei Hin- und Rückspiel steht unter dem Rückspiel das Gesamtergebnis.</p>`;
+}
+// Wer ist im Wettbewerb noch dabei? (Verlierer fertiger Duelle und Ligaphasen-Plätze 25+ fliegen raus)
+function cupAlive(d) {
+  if (!d?.matches?.length) return null;
+  const all = new Set(d.matches.flatMap((m) => [m.hid, m.aid])), out = new Set();
+  for (const t of d.ties || []) if (t.done && t.winner) out.add(t.winner === t.a ? t.b : t.a);
+  const lp = d.matches.filter((m) => m.rk === "lp");
+  const ids = [...new Set(lp.flatMap((m) => [m.hid, m.aid]))];
+  if (lp.length && lp.every((m) => m.finished) && lp.length >= ids.length * 4) { // Ligaphase komplett: 8 Spiele pro Team
+    computeTable(lp, Object.fromEntries(ids.map((id) => [id, { name: id }]))).filter((r) => r.pos > 24).forEach((r) => out.add(r.id));
+  }
+  const fin = (d.ties || []).find((t) => t.rk === "f" && t.done && t.winner);
+  const alive = fin ? [fin.winner] : [...all].filter((id) => !out.has(id));
+  const next = d.matches.find((m) => m.state !== "post");
+  return { alive, champion: fin?.winner || null, stage: next?.round || null };
+}
+async function europaState(rows) {
+  const lg = league(), z = lg.zones;
+  const [coef, ...cd] = await Promise.all([load("cups/coef.json"), ...CUPS.map((c) => load(`${c.id}/matches.json`))]);
+  const posOf = Object.fromEntries(rows.map((r) => [r.id, r.pos])), tOf = Object.fromEntries(rows.map((r) => [r.id, r.t]));
+  const cups = {};
+  CUPS.forEach((c, i) => { const a = cupAlive(cd[i]); if (a) cups[c.id] = { ...a, mine: a.alive.filter((id) => posOf[id]) }; });
+  const rk = coef?.ranking || [], me = rk.find((x) => x.code === lg.cc);
+  const eps = !!me && me.rank <= 2;
+  const seasonOver = rows.every((r) => r.p >= lg.games);
+  // Pokal: Rutscht der Pokal-Platz in der Liga weiter? Bundesliga: aus den echten DFB-Pokal-Daten
+  let cupShift = !seasonOver, cupInfo = null;
+  if (lg.id === "bl1" && cups.dfb) {
+    const top = (id) => posOf[id] && posOf[id] <= z.ecl + (eps ? 1 : 0);
+    cupShift = cups.dfb.champion ? !!top(cups.dfb.champion) : cups.dfb.mine.some(top);
+    cupInfo = cups.dfb;
+  }
+  const clEnd = z.cl + (eps ? 1 : 0);
+  // Europapokal-Sieger hinter den CL-Plätzen bekommen einen Extra-Platz, ihr Liga-Platz rückt nach
+  const euro = ["ucl", "uel"].flatMap((c) => (cups[c]?.mine || []).filter((id) => posOf[id] > clEnd && posOf[id] <= z.ecl + 3))
+    .concat((cups.uecl?.mine || []).filter((id) => posOf[id] > z.el && posOf[id] <= z.ecl + 3));
+  const shift = (eps ? 1 : 0) + (cupShift ? 1 : 0) + Math.min(2, new Set(euro).size);
+  return { lg, z, eps, me, rk, cups, cupShift, cupInfo, clEnd, shift, posOf, tOf, src: coef?.source };
+}
+function zoneHtml(pos, ez) {
+  const z = league().zones;
+  if (!ez) return `<span class="zone ${zoneOf(pos)}"></span>`;
+  if (pos <= z.cl) return `<span class="zone z-cl"></span>`;
+  if (pos <= ez.clEnd) return `<span class="zone z-el up-cl"></span>`;
+  if (pos <= z.el) return `<span class="zone z-el"></span>`;
+  if (pos <= z.ecl) return `<span class="zone z-ecl ${ez.shift ? "up-el" : ""}"></span>`;
+  if (pos <= z.ecl + ez.shift) return `<span class="zone maybe"></span>`;
+  return `<span class="zone ${zoneOf(pos)}"></span>`;
+}
+function europaNote(ez) {
+  const { lg, z } = ez;
+  const nm = (id) => `${esc(ez.tOf[id]?.short || ez.tOf[id]?.name || "?")} <span class="dim">(${ez.posOf[id]}.)</span>`;
+  const items = [];
+  // 1. Pokal
+  if (lg.id === "bl1" && ez.cupInfo) {
+    const c = ez.cupInfo;
+    const who = c.champion ? `Pokalsieger: <b>${nm(c.champion)}</b>.` : c.mine.length ? `Noch im Pokal: ${c.mine.sort((a, b) => ez.posOf[a] - ez.posOf[b]).map(nm).join(", ")}${c.stage ? ` · als Nächstes: ${esc(c.stage)}` : ""}.` : "";
+    items.push(["DFB-Pokal", `Der Sieger bekommt einen Platz in der Europa League. Holt ihn ein Team, das über die Liga sowieso nach Europa kommt, rutscht der Platz in der Tabelle nach unten: Platz ${z.ecl + ez.clEnd - z.cl} spielt dann Europa League, Platz ${z.ecl + 1 + ez.clEnd - z.cl} Conference League. ${who}`, ez.cupShift]);
+  } else {
+    items.push([lg.cup, `Der Sieger bekommt einen Platz in der Europa League${lg.cup2 ? `, der Sieger im ${esc(lg.cup2)}` : ""}. Holt ihn ein Team, das über die Liga sowieso nach Europa kommt, rutscht der Platz in der Tabelle nach unten (Platz ${z.ecl} in die Europa League, Platz ${z.ecl + 1} in die Conference League). Das passiert fast jedes Jahr.`, true]);
+  }
+  // 2. UEFA-Wertung
+  if (ez.me) {
+    const second = ez.rk.find((x) => x.rank === (ez.me.rank <= 2 ? 3 : 2));
+    const gap = second ? Math.abs(ez.me.pts - second.pts).toLocaleString("de-DE", { maximumFractionDigits: 3 }) : null;
+    items.push(["Extra-Platz durch die UEFA-Wertung", `Die zwei Länder mit der besten UEFA-Wertung dieser Saison bekommen einen ${z.cl + 1}. Platz in der Champions League. ${esc(lg.country)} ist gerade <b>${ez.me.rank}.</b> (${ez.me.pts.toLocaleString("de-DE", { maximumFractionDigits: 3 })} Punkte${gap ? `, ${ez.me.rank <= 2 ? "Vorsprung auf Platz 3" : "Rückstand auf Platz 2"}: ${gap}` : ""}). ${ez.eps ? `Stand jetzt spielt also auch Platz ${z.cl + 1} Champions League.` : `Stand jetzt bleibt es bei ${z.cl} Plätzen.`}${ez.src === "schaetzung" ? " <span class=\"dim\">(eigene Schätzung nur aus den Ergebnissen, ohne Bonuspunkte)</span>" : ""}`, ez.eps]);
+  } else {
+    items.push(["Extra-Platz durch die UEFA-Wertung", `Die zwei Länder mit der besten UEFA-Wertung dieser Saison bekommen einen ${z.cl + 1}. Platz in der Champions League. Die Wertung ist gerade nicht abrufbar.`, false]);
+  }
+  // 3. Europapokal-Sieger
+  const alive = (c) => (ez.cups[c]?.mine || []).slice().sort((a, b) => ez.posOf[a] - ez.posOf[b]);
+  const lines = [["Champions League", "ucl"], ["Europa League", "uel"], ["Conference League", "uecl"]].filter(([, c]) => alive(c).length)
+    .map(([n, c]) => `${n}: ${ez.cups[c].champion ? `<b>Sieger ${nm(ez.cups[c].champion)}</b>` : alive(c).map(nm).join(", ")}`);
+  items.push(["Europapokal-Sieger", `Wer die Champions League oder die Europa League gewinnt, spielt nächste Saison sicher Champions League, der Sieger der Conference League sicher Europa League. Steht so ein Team in der Liga hinter den Champions-League-Plätzen, kommt es zusätzlich dazu und sein Platz in der Tabelle rückt nach unten weiter. ${lines.length ? `Noch dabei: ${lines.join(" · ")}.` : "Aus dieser Liga ist niemand mehr dabei."}`, lines.length > 0]);
+  const legend = `<div class="zlegend"><span><span class="zone z-cl"></span>Champions League</span><span><span class="zone z-el"></span>Europa League</span><span><span class="zone z-ecl"></span>Conference League</span><span><span class="zone maybe"></span>möglich</span>${z.playoff ? `<span><span class="zone z-pl"></span>Relegation</span>` : ""}<span><span class="zone z-rel"></span>Abstieg</span></div>`;
+  return legend + `<div class="h">Wer noch nach Europa rutschen kann</div><div class="card euro">${items.map(([t, txt, on]) => `<div class="eitem ${on ? "on" : ""}"><b>${esc(t)}</b><p>${txt}</p></div>`).join("")}
+    <p class="note" style="margin:8px 0 0">Zweifarbige Balken: sicher die untere Farbe, möglich die obere. Gestrichelt: nur Europa, wenn Plätze nach unten rutschen. Stand: Regeln der UEFA wie in den letzten Jahren${z.playoff ? `, Platz ${z.playoff} spielt Relegation gegen ein Team aus der 2. Liga` : ""}.</p></div>`;
+}
+async function vCupTabelle() {
+  const { teams, matches } = await base();
+  const d = await L("matches.json"), ties = d?.ties || [], lg = league();
+  if (!matches.length) return `<div class="empty">Noch keine Daten für ${esc(lg.name)}.</div>`;
+  const lp = matches.filter((m) => m.rk === "lp");
+  const hasLp = lg.uefa && lp.length;
+  const mode = hasLp ? S.cupTbl || "liga" : "ko";
+  const seg = hasLp ? `<div class="seg">${[["liga", "Ligaphase"], ["ko", "K.-o.-Runde"]].map(([k, l]) => `<button class="${mode === k ? "on" : ""}" data-cuptbl="${k}">${l}</button>`).join("")}</div>` : "";
+  const go_ = (id) => (teams[id]?.lg ? `class="tap" data-go="#/${teams[id].lg}/team/${id}"` : "");
+  if (mode === "liga") {
+    const ids = [...new Set(lp.flatMap((m) => [m.hid, m.aid]))];
+    const rows = computeTable(lp, Object.fromEntries(ids.map((id) => [id, teams[id] || { name: id }])));
+    const zc = (p) => (p <= 8 ? "z-cl" : p <= 24 ? "z-pl" : "z-out");
+    const body = rows.map((r) => `<tr ${go_(r.id)}><td class="l"><span class="zone ${zc(r.pos)}"></span>${r.pos}</td><td class="l teamc full ${r.t.lg === "bl1" ? "de" : ""}"><div class="row">${crest(r.t, "sm")}<span>${esc(r.t.name || r.t.short)}</span></div></td><td>${r.p}</td><td>${r.gf}:${r.ga}</td><td class="${r.gd > 0 ? "pos" : r.gd < 0 ? "neg" : ""}">${sign(r.gd, 0)}</td><td><b>${r.pts}</b></td></tr>`).join("");
+    return seg + `<div class="tblwrap"><table class="tbl fit"><colgroup><col style="width:38px"><col><col style="width:28px"><col style="width:54px"><col style="width:40px"><col style="width:36px"></colgroup>
+      <thead><tr><th class="l">#</th><th class="l">Team</th><th>Sp</th><th>Tore</th><th>Diff</th><th>Pkt</th></tr></thead><tbody>${body}</tbody></table></div>
+      <div class="zlegend"><span><span class="zone z-cl"></span>Platz 1–8: direkt im Achtelfinale</span><span><span class="zone z-pl"></span>9–24: Playoffs</span><span><span class="zone z-out"></span>25–36: raus</span></div>
+      <p class="note">Bundesliga-Teams sind grün geschrieben. Tippe auf ein Team aus den Top-5-Ligen für seine Seite.</p>`;
+  }
+  const ko = ties.filter((t) => t.rk !== "lp");
+  if (!ko.length) return seg + `<div class="empty">Die K.-o.-Runde hat noch nicht begonnen.</div>`;
+  const byMd = {};
+  for (const t of ko) (byMd[t.md] ??= []).push(t);
+  const mById = Object.fromEntries(matches.map((m) => [m.id, m]));
+  const out = Object.keys(byMd).map(Number).sort((a, b) => b - a).map((md) => {
+    const ts = byMd[md];
+    return `<div class="h">${esc(ts[0].round)}</div><div class="card tight list">${ts.map((t) => {
+      const A = teams[t.a] || { name: t.a }, B = teams[t.b] || { name: t.b };
+      const legs = t.legs.map((id) => mById[id]).filter(Boolean);
+      const legTxt = legs.length > 1 ? legs.map((m) => (m.hg != null ? `${m.hid === t.a ? m.hg : m.ag}:${m.hid === t.a ? m.ag : m.hg}` : dt(m.kickoff, { day: "numeric", month: "short" }))).join(" · ") : legs[0]?.state === "pre" ? dt(legs[0].kickoff, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
+      const cls = (id) => (t.winner ? (t.winner === id ? "win" : "loser") : "");
+      return `<a class="tie tap" href="#/${S.lg}/spiel/${t.legs[t.legs.length - 1]}">
+        <span class="tn l ${cls(t.a)} ${A.lg === "bl1" && lg.uefa ? "de" : ""}"><span class="ell">${esc(A.short || A.name)}</span>${crest(A, "sm")}</span>
+        <span class="ts"><b>${t.agg ? t.agg.join(":") : "–:–"}</b>${t.pens ? `<small>i. E. ${t.pens.join(":")}</small>` : ""}${legTxt ? `<small>${legTxt}</small>` : ""}</span>
+        <span class="tn r ${cls(t.b)} ${B.lg === "bl1" && lg.uefa ? "de" : ""}">${crest(B, "sm")}<span class="ell">${esc(B.short || B.name)}</span></span></a>`;
+    }).join("")}</div>`;
+  }).join("");
+  return seg + out + `<p class="note">Bei Hin- und Rückspiel steht in der Mitte das Gesamtergebnis, darunter die einzelnen Spiele. Fett = weiter.</p>`;
+}
+async function cupPreview(m, h, a) {
+  const { teams, matches } = await base();
+  let out = "";
+  if (m.tie && m.leg === 2) {
+    const first = matches.find((x) => x.tie && x.leg === 1 && [x.hid, x.aid].sort().join() === [m.hid, m.aid].sort().join() && x.rk === m.rk);
+    if (first?.hg != null) out += `<div class="h">Hinspiel</div>${matchCard(first, teams)}`;
+  }
+  return out;
 }
 
 /* ================================================================ Team */
@@ -1607,7 +1781,7 @@ async function vMehr() {
   return facts + lex + `<div class="h">Datenstand</div><div class="card tight list">${src || `<div class="kv muted">Noch keine Daten</div>`}</div>
     <div class="h">Woher die Daten kommen</div><div class="card small" style="line-height:1.6">Spiele, Aufstellungen, Spielstatistiken, Kader und Schüsse: ESPN.<br>Bundesliga-Laufdaten, offizielles xG und Formationen: bundesliga.com.<br>Schlagzeilen: RSS-Feeds von kicker, Sportschau, 11FREUNDE, BBC und ESPN.<br>xG, xA, xPts: eigenes Modell, trainiert auf 6.400 Schüssen aus StatsBomb Open Data.<br>Marktwerte und Fotos: Transfermarkt-Datensatz von dcaribou (Stand Juni 2026).<br>Zweikämpfe, Kopfballduelle und Tacklings: StatsHub, täglich über Claude abgerufen.<br>Zweitmeinung bei den Prognosen: football-charts.com.<br>Elo, Prognosen, Serien: eigene Berechnung.</div>
     <div class="h">Daten holen (FotMob, Sofascore)</div><a class="card tap" style="display:block" href="upload.html"><b style="color:var(--accent)">GitHub-Schlüssel für den Knopf eintragen →</b><div class="small muted" style="margin-top:4px">Einmalig, damit der Knopf die Daten selbst speichern kann.</div></a><a class="card tap" style="display:block" href="import.html"><b style="color:var(--accent)">Daten holen →</b><div class="small muted" style="margin-top:4px">Lesezeichen, mit dem du Statistikseiten selbst an Statz übergibst.</div></a>
-    <div class="h">Version</div><div class="card small">App-Stand 17.12. 00:10 UTC</div>
+    <div class="h">Version</div><div class="card small">App-Stand 17.12. 00:20 UTC</div>
     <div class="h">Als App installieren</div>${isApp() ? `<div class="card small">✓ Statz läuft als App, ohne Browser-Leiste.</div>` : `${installPrompt ? `<button class="card tap" style="width:100%;text-align:center;font-weight:800;color:var(--accent)" data-install>Statz als App installieren</button>` : ""}<div class="card small" style="line-height:1.6">Dann liegt Statz als eigenes Symbol auf dem Startbildschirm und öffnet sich ohne Chrome-Leiste.<br><b>Android:</b> in Chrome oben rechts auf ⋮ tippen, dann „App installieren“ (oder „Zum Startbildschirm hinzufügen“ → „Installieren“).<br><b>iPhone:</b> in Safari auf Teilen tippen, dann „Zum Home-Bildschirm“.</div>`}`;
 }
 
@@ -1843,7 +2017,7 @@ function swipeFx(dir) {
 }
 /* ================================================================ Events */
 document.addEventListener("click", (e) => {
-  const t = e.target.closest("[data-rkp90],[data-rkasc],[data-rkpos],[data-rkworld],[data-cmppos],[data-statjump],[data-statjumpt],[data-newsteam],[data-go],[data-lg],[data-md],[data-tbl],[data-formn],[data-ttab],[data-tgrp],[data-mtab],[data-h2hf],[data-pp90],[data-cmpw],[data-tview],[data-sp90],[data-skind],[data-ptab],[data-pick],[data-pickplayer],[data-clearpicks],[data-back]");
+  const t = e.target.closest("[data-rkp90],[data-rkasc],[data-rkpos],[data-rkworld],[data-cmppos],[data-statjump],[data-statjumpt],[data-newsteam],[data-go],[data-lg],[data-md],[data-tbl],[data-formn],[data-ttab],[data-tgrp],[data-mtab],[data-h2hf],[data-cuptbl],[data-pp90],[data-cmpw],[data-tview],[data-sp90],[data-skind],[data-ptab],[data-pick],[data-pickplayer],[data-clearpicks],[data-back]");
   if (!t) return;
   const d = t.dataset;
   if (d.pick) { e.preventDefault(); e.stopPropagation(); const i = S.picks.indexOf(d.pick); if (i >= 0) S.picks.splice(i, 1); else S.picks = [...S.picks.slice(-1), d.pick]; return render(); }
@@ -1872,6 +2046,7 @@ document.addEventListener("click", (e) => {
   else if (d.sp90) S.statP90 = d.sp90 === "true";
   else if (d.skind) S.statKind = d.skind;
   else if (d.ptab) S.progTab = d.ptab;
+  else if (d.cuptbl) S.cupTbl = d.cuptbl;
   else if (d.clearpicks !== undefined) { S.picks = []; return go(`#/${S.lg}/stats`); }
   render();
 });
