@@ -28,11 +28,14 @@ jobs:
       - name: Datei vom Zweig holen
         if: github.event_name == 'push'
         run: |
+          if [ ! -f scripts/statshub_import.py ]; then echo "Import-Skript noch nicht auf main – nichts zu tun"; echo "SKIP=1" >> "$GITHUB_ENV"; exit 0; fi
           git fetch --depth 1 origin "${{ github.sha }}"
           git show "${{ github.sha }}:inbox/statshub.json" > inbox/statshub.json
           python -c "import json; d = json.load(open('inbox/statshub.json')); assert d.get('leagues'), 'leer'"
-      - run: python scripts/statshub_import.py inbox/statshub.json
+      - if: env.SKIP != '1'
+        run: python scripts/statshub_import.py inbox/statshub.json
       - name: Speichern
+        if: env.SKIP != '1'
         run: |
           git config user.name "sportstats-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
