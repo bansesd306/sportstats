@@ -539,7 +539,7 @@ async function vorbericht(m, h, a, colors, teams, matches, done) {
   return out;
 }
 
-// Fakten: [Wappen-Team oder null, Ton ("g" gut, "r" schlecht, "y" neutral), Symbol, Text ohne Vereinsnamen als Satzanfang]
+// Fakten: [Wappen-Team oder null, Ton ("g" gut, "r" schlecht, "y" mittelmäßig, "n" ohne Wertung), Symbol, Text ohne Vereinsnamen als Satzanfang]
 function h2hFacts(all, m, h, a) {
   const F = [];
   if (!all.length) return F;
@@ -570,26 +570,26 @@ function h2hFacts(all, m, h, a) {
   const l10 = all.slice(0, 10);
   if (l10.length >= 4) {
     const btts = l10.filter((g) => g[4] && g[5]).length, o25 = l10.filter((g) => g[4] + g[5] > 2).length;
-    F.push([null, "y", "⚽", `In <b>${o25}</b> der letzten ${l10.length} Duelle fielen mehr als 2 Tore, in <b>${btts}</b> trafen beide Teams.`]);
+    F.push([null, "n", "⚽", `In <b>${o25}</b> der letzten ${l10.length} Duelle fielen mehr als 2 Tore, in <b>${btts}</b> trafen beide Teams.`]);
   }
   const cups = all.filter((g) => !isLeague(g[1]));
   if (cups.length) {
     const byC = {}; cups.forEach((g) => (byC[g[1]] = (byC[g[1]] || 0) + 1));
-    F.push([null, "y", "🏆", `Außerhalb der Liga trafen sie <b>${cups.length}</b>-mal aufeinander (${Object.entries(byC).map(([c, n]) => `${esc(c)} ${n}×`).join(", ")}), zuletzt am ${dDate(cups[0][0])}: ${cups[0][4]}:${cups[0][5]}${cups[0][7] ? ` (i.E. ${cups[0][7]})` : ""}.`]);
+    F.push([null, "n", "🏆", `Außerhalb der Liga trafen sie <b>${cups.length}</b>-mal aufeinander (${Object.entries(byC).map(([c, n]) => `${esc(c)} ${n}×`).join(", ")}), zuletzt am ${dDate(cups[0][0])}: ${cups[0][4]}:${cups[0][5]}${cups[0][7] ? ` (i.E. ${cups[0][7]})` : ""}.`]);
   }
   const cnt = {}; all.forEach((g) => { const k = g[2] === m.hid ? `${g[4]}:${g[5]}` : `${g[5]}:${g[4]}`; cnt[k] = (cnt[k] || 0) + 1; });
   const top = Object.entries(cnt).sort((x, y) => y[1] - x[1])[0];
-  if (top && top[1] >= 3) F.push([null, "y", "🔁", `Häufigstes Ergebnis aus Sicht von ${esc(hn)}: <b>${top[0]}</b> (${top[1]}-mal).`]);
-  if (last) F.push([null, "y", "🕘", `Letztes Duell: ${dDate(last[0])}, ${esc(compShort(last[1]))}, ${last[2] === m.hid ? esc(hn) : esc(an)} – ${last[2] === m.hid ? esc(an) : esc(hn)} <b>${last[4]}:${last[5]}</b>${last[7] ? ` (i.E. ${last[7]})` : ""}.`]);
+  if (top && top[1] >= 3) F.push([null, "n", "🔁", `Häufigstes Ergebnis aus Sicht von ${esc(hn)}: <b>${top[0]}</b> (${top[1]}-mal).`]);
+  if (last) F.push([null, "n", "🕘", `Letztes Duell: ${dDate(last[0])}, ${esc(compShort(last[1]))}, ${last[2] === m.hid ? esc(hn) : esc(an)} – ${last[2] === m.hid ? esc(an) : esc(hn)} <b>${last[4]}:${last[5]}</b>${last[7] ? ` (i.E. ${last[7]})` : ""}.`]);
   return F;
 }
 
-// Saisonwerte, bei denen ein Team zur Liga-Spitze gehört. Ton: g = gut, r = schlecht, y = neutral
+// Saisonwerte, bei denen ein Team zur Liga-Spitze gehört. Ton: g = gut, r = schlecht, y = Mittelfeld, n = ohne Wertung (weiß)
 const SEASON_FACTS = [
   ["ptsLostFromLead", "Punkte nach Führung verspielt", "r"], ["ptsFromBehind", "Punkte nach Rückstand geholt", "g"],
   ["cleanSheets", "Spiele ohne Gegentor", "g"], ["failedToScore", "Spiele ohne eigenes Tor", "r"],
   ["lateGoals", "Tore ab der 76. Minute", "g"], ["lateConceded", "Gegentore ab der 76. Minute", "r"],
-  ["btts", "Spiele, in denen beide Teams trafen", "y"], ["firstGoal", "Spiele mit dem 1:0", "g"],
+  ["btts", "Spiele, in denen beide Teams trafen", "n"], ["firstGoal", "Spiele mit dem 1:0", "g"],
 ];
 function seasonFacts(der, m, h, a) {
   const T = der?.teams; if (!T) return [];
@@ -1607,7 +1607,7 @@ async function vMehr() {
   return facts + lex + `<div class="h">Datenstand</div><div class="card tight list">${src || `<div class="kv muted">Noch keine Daten</div>`}</div>
     <div class="h">Woher die Daten kommen</div><div class="card small" style="line-height:1.6">Spiele, Aufstellungen, Spielstatistiken, Kader und Schüsse: ESPN.<br>Bundesliga-Laufdaten, offizielles xG und Formationen: bundesliga.com.<br>Schlagzeilen: RSS-Feeds von kicker, Sportschau, 11FREUNDE, BBC und ESPN.<br>xG, xA, xPts: eigenes Modell, trainiert auf 6.400 Schüssen aus StatsBomb Open Data.<br>Marktwerte und Fotos: Transfermarkt-Datensatz von dcaribou (Stand Juni 2026).<br>Zweikämpfe, Kopfballduelle und Tacklings: StatsHub, täglich über Claude abgerufen.<br>Zweitmeinung bei den Prognosen: football-charts.com.<br>Elo, Prognosen, Serien: eigene Berechnung.</div>
     <div class="h">Daten holen (FotMob, Sofascore)</div><a class="card tap" style="display:block" href="upload.html"><b style="color:var(--accent)">GitHub-Schlüssel für den Knopf eintragen →</b><div class="small muted" style="margin-top:4px">Einmalig, damit der Knopf die Daten selbst speichern kann.</div></a><a class="card tap" style="display:block" href="import.html"><b style="color:var(--accent)">Daten holen →</b><div class="small muted" style="margin-top:4px">Lesezeichen, mit dem du Statistikseiten selbst an Statz übergibst.</div></a>
-    <div class="h">Version</div><div class="card small">App-Stand 16.12. 23:45 UTC</div>
+    <div class="h">Version</div><div class="card small">App-Stand 17.12. 00:05 UTC</div>
     <div class="h">Als App installieren</div>${isApp() ? `<div class="card small">✓ Statz läuft als App, ohne Browser-Leiste.</div>` : `${installPrompt ? `<button class="card tap" style="width:100%;text-align:center;font-weight:800;color:var(--accent)" data-install>Statz als App installieren</button>` : ""}<div class="card small" style="line-height:1.6">Dann liegt Statz als eigenes Symbol auf dem Startbildschirm und öffnet sich ohne Chrome-Leiste.<br><b>Android:</b> in Chrome oben rechts auf ⋮ tippen, dann „App installieren“ (oder „Zum Startbildschirm hinzufügen“ → „Installieren“).<br><b>iPhone:</b> in Safari auf Teilen tippen, dann „Zum Home-Bildschirm“.</div>`}`;
 }
 
