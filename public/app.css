@@ -346,3 +346,6 @@ body { font-size: 16px; }
 .ovrow { display: flex; gap: 10px; overflow-x: auto; scroll-snap-type: x mandatory; margin: 0; padding: 0 0 4px; scroll-padding: 0; scrollbar-width: none; }
 .ovrow::-webkit-scrollbar { display: none; }
 .ovrow > .card.ov { flex: 0 0 84%; scroll-snap-align: start; margin: 0; }
+.tbl th { cursor: pointer; user-select: none; }
+.tbl th.s-desc::after { content: " ▼"; color: var(--accent); font-size: 9px; }
+.tbl th.s-asc::after { content: " ▲"; color: var(--accent); font-size: 9px; }

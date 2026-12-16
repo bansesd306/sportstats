@@ -21,7 +21,7 @@ const icon = (p) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" 
 const S = {
   lg: localStorage.getItem("lg") || "bl1",
   md: {}, tblMode: "gesamt", formN: 5, statCat: "g", statCatT: "xg", statP90: false, statMin: 300, statPos: "", statTeam: "", statKind: "uebersicht",
-  teamTab: "uebersicht", teamStatGroup: "angriff", playerP90: false, cmpWorld: false, cmpPos: true, tblView: localStorage.getItem("tblView") || "normal", matchTab: "info", picks: [], search: "", progTab: "spieltag",
+  teamTab: "uebersicht", teamStatGroup: "angriff", playerP90: false, cmpWorld: false, cmpPos: true, tblView: localStorage.getItem("tblView") === "erweitert" ? "erweitert" : "normal", matchTab: "info", picks: [], search: "", progTab: "spieltag",
 };
 const cache = {};
 const $ = (s, el = document) => el.querySelector(s);
@@ -478,11 +478,11 @@ async function vTabelle() {
       post = `<div class="zlegend"><span><span class="zone z-cl"></span>Champions League</span><span><span class="zone z-el"></span>Europa League</span><span><span class="zone z-ecl"></span>Conference League</span>${z.playoff ? `<span><span class="zone z-pl"></span>Relegation</span>` : ""}<span><span class="zone z-rel"></span>Abstieg</span></div>`;
     }
   }
-  const views = [["kompakt", "Kompakt"], ["normal", "Normal"], ["erweitert", "Erweitert"]];
+  const views = [["normal", "Normal"], ["erweitert", "Erweitert"]];
   const vsw = ["xg", "fair"].includes(mode) ? "" : `<div class="toggle" style="margin-bottom:10px">${views.map(([k, l]) => `<button class="${S.tblView === k ? "on" : ""}" data-tview="${k}">${l}</button>`).join("")}</div>`;
   const colg = cols ? `<colgroup>${cols.map((w) => `<col${w ? ` style="width:${w}px"` : ""}>`).join("")}</colgroup>` : "";
   const cls = wide ? "tbl wide" : `tbl fit ${S.tblView === "kompakt" && !["xg", "fair"].includes(mode) ? "compact" : ""}`;
-  return seg + vsw + pre + `<div class="tblwrap ${wide ? "scroll" : ""}"><table class="${cls}">${colg}<thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>` + post + (wide ? `<p class="note">In der erweiterten Ansicht kannst du seitlich wischen, Platz und Team bleiben stehen.</p>` : "") + `<p class="note">Tippe auf ein Team für alle Details.</p>`;
+  return seg + vsw + pre + `<div class="tblwrap ${wide ? "scroll" : ""}"><table class="${cls}">${colg}<thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>` + post + (wide ? `<p class="note">In der erweiterten Ansicht kannst du seitlich wischen, Platz und Team bleiben stehen.</p>` : "") + `<p class="note">Tippe auf einen Spaltenkopf zum Sortieren (nochmal tippen dreht die Reihenfolge um), auf ein Team für alle Details.</p>`;
 }
 
 /* ================================================================ Team */
@@ -1023,7 +1023,7 @@ async function vMehr() {
   return facts + lex + `<div class="h">Datenstand</div><div class="card tight list">${src || `<div class="kv muted">Noch keine Daten</div>`}</div>
     <div class="h">Woher die Daten kommen</div><div class="card small" style="line-height:1.6">Spiele, Aufstellungen, Spielstatistiken, Kader und Schüsse: ESPN.<br>Bundesliga-Laufdaten, offizielles xG und Formationen: bundesliga.com.<br>Schlagzeilen: RSS-Feeds von kicker, Sportschau, 11FREUNDE, BBC und ESPN.<br>xG, xA, xPts: eigenes Modell, trainiert auf 6.400 Schüssen aus StatsBomb Open Data.<br>Marktwerte und Fotos: Transfermarkt-Datensatz von dcaribou (Stand Juni 2026).<br>Elo, Prognosen, Serien: eigene Berechnung.</div>
     <div class="h">Daten holen (FotMob, Sofascore)</div><a class="card tap" style="display:block" href="upload.html"><b style="color:var(--accent)">GitHub-Schlüssel für den Knopf eintragen →</b><div class="small muted" style="margin-top:4px">Einmalig, damit der Knopf die Daten selbst speichern kann.</div></a><a class="card tap" style="display:block" href="import.html"><b style="color:var(--accent)">Daten holen →</b><div class="small muted" style="margin-top:4px">Lesezeichen, mit dem du Statistikseiten selbst an Statz übergibst.</div></a>
-    <div class="h">Version</div><div class="card small">App-Stand 16.12. 16:30 UTC</div>
+    <div class="h">Version</div><div class="card small">App-Stand 16.12. 16:36 UTC</div>
     <div class="h">Als App installieren</div><div class="card small" style="line-height:1.6">iPhone: in Safari auf Teilen tippen, dann „Zum Home-Bildschirm“.<br>Android: in Chrome im Menü „App installieren“.</div>`;
 }
 
@@ -1139,10 +1139,43 @@ const hideTip = () => { const b = $("#tip"); if (b) b.className = ""; };
 document.addEventListener("click", (e) => {
   const t = e.target.closest("[data-tip]");
   const open = $("#tip.show");
+  const inTh = t && t.closest(".tbl th");
+  if (inTh) { hideTip(); return; }
   if (t && !(open && open.dataset.for === t.dataset.tip)) { e.stopImmediatePropagation(); showTip(t.dataset.tip, t); $("#tip").dataset.for = t.dataset.tip; return; }
   if (open) { hideTip(); $("#tip").dataset.for = ""; if (!t) return; e.stopImmediatePropagation(); }
 }, true);
 addEventListener("scroll", hideTip, { passive: true });
+
+/* ================================================================ Tabellen sortieren: Spaltenkopf antippen */
+const sortVal = (td) => {
+  const t = (td?.innerText || "").trim().replace(/\u2212/g, "-");
+  if (!t || t === "–") return null;
+  let m = t.match(/^(-?\d+):(\d+)$/); if (m) return +m[1] + +m[2] / 1000;
+  m = t.replace(/\./g, "").replace(",", ".").match(/^[+-]?\d+(\.\d+)?/);
+  if (m && /^[+-]?[\d.,]+\s*(%|′|'|km|Mio\.?|J\.)?\s*\*?$/.test(t)) return parseFloat(m[0]);
+  return t.toLowerCase();
+};
+document.addEventListener("click", (e) => {
+  const th = e.target.closest(".tbl th");
+  if (!th) return;
+  const table = th.closest("table"), tb = table.tBodies[0];
+  if (!tb) return;
+  const idx = [...th.parentNode.children].indexOf(th);
+  const rows = [...tb.rows];
+  const vals = rows.map((r) => sortVal(r.cells[idx]));
+  const text = vals.some((v) => typeof v === "string");
+  const first = text || idx === 0 ? "asc" : "desc";
+  const dir = th.dataset.sort ? (th.dataset.sort === "desc" ? "asc" : "desc") : first;
+  table.querySelectorAll("th").forEach((x) => { delete x.dataset.sort; x.classList.remove("s-asc", "s-desc"); });
+  th.dataset.sort = dir; th.classList.add("s-" + dir);
+  const order = rows.map((r, i) => [r, vals[i], i]).sort((a, b) => {
+    if (a[1] == null && b[1] == null) return a[2] - b[2];
+    if (a[1] == null) return 1; if (b[1] == null) return -1;
+    const c = typeof a[1] === "string" || typeof b[1] === "string" ? String(a[1]).localeCompare(String(b[1]), "de") : a[1] - b[1];
+    return (dir === "asc" ? c : -c) || a[2] - b[2];
+  });
+  order.forEach(([r]) => tb.appendChild(r));
+});
 
 /* ================================================================ Events */
 document.addEventListener("click", (e) => {
