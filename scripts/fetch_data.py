@@ -24,6 +24,7 @@ from derive import derive_all  # noqa: E402
 import espn  # noqa: E402
 import clubinfo  # noqa: E402
 import apifootball  # noqa: E402
+import blcom  # noqa: E402
 
 DATA = Path(__file__).resolve().parent.parent / "public" / "data"
 UA = {"User-Agent": "Mozilla/5.0 (private sportstats app)"}
@@ -359,6 +360,7 @@ SOURCES = {
     "elo": lambda s: compute_elo(s),
     "derive": lambda s: derive_all(DATA, write),
     "clubinfo": lambda s: clubinfo.run_all(DATA, write, LEAGUES),
+    "blcom_probe": lambda s: blcom.probe(s, write),
     "apifootball_probe": lambda s: apifootball.probe(s, write),
     # Understat und ClubElo sperren Server von GitHub Actions aus, deshalb nicht im Standardlauf.
     "understat": lambda s: fetch_understat(s),
