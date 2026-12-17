@@ -276,7 +276,8 @@ def _details(cid: str, data: Path, write, ms: list[dict], max_details: int) -> i
             goals.append({"min": e["min"], "name": e["player"], "pid": e.get("pid"), "score": f"{score['home']}:{score['away']}",
                           "pen": e["pen"], "og": e["og"], "side": e["side"]})
         m["goals"] = goals
-        m["xg"] = [det["stats"].get("home", {}).get("xg"), det["stats"].get("away", {}).get("xg")]
+        m["xg"] = [det["stats"].get("home", {}).get("xg"), det["stats"].get("away", {}).get("xg")] if not det.get("noxg") else None
+        m["noxg"] = bool(det.get("noxg"))
         m["cards"] = [sum(1 for e in det["events"] if e["t"] == "yc" and e["side"] == s) for s in ("home", "away")]
         m["reds"] = [sum(1 for e in det["events"] if e["t"] in ("rc", "yrc") and e["side"] == s) for s in ("home", "away")]
     return n
@@ -444,3 +445,4 @@ def run_all(data: Path, write, season: int) -> dict:
     if errors:
         info["fehler"] = errors
     return info
+
