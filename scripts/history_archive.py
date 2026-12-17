@@ -120,9 +120,20 @@ def _openliga_rows(data: list, comp: str, country: str, m: Matcher, season: int,
     return rows
 
 
-def _openfootball_rows(data: dict, comp: str, country: str, m: Matcher, season: int, files: dict) -> list[list]:
+def _openfootball_rows(data, comp: str, country: str, m: Matcher, season: int, files: dict) -> list[list]:
     rows = []
-    for i, x in enumerate(data.get("matches") or []):
+    if isinstance(data, dict):
+        items = data.get("matches") or []
+    else:  # manche Dateien sind eine reine Liste von Spielen oder von Runden
+        items = []
+        for e in data if isinstance(data, list) else []:
+            if isinstance(e, dict) and "matches" in e:
+                items.extend(e.get("matches") or [])
+            elif isinstance(e, dict):
+                items.append(e)
+    for i, x in enumerate(items):
+        if not isinstance(x, dict):
+            continue
         ft = (x.get("score") or {}).get("ft")
         if not ft or len(ft) != 2 or not x.get("date"):
             continue
@@ -152,12 +163,15 @@ def run_archive(files: dict, teams_by_country: dict, done: dict, season_now: int
         for code, comp, country in OPENFOOTBALL_COMPS:
             jobs.append(("of", code, comp, country, s))
     today = date.today().isoformat()
+    ol_blocked = False  # OpenLigaDB antwortet bei zu vielen Abrufen mit 429: dann für diesen Lauf aufhören
     for src, code, comp, country, s in jobs:
         key = f"arch:{src}:{code}:{s}"
         if (s < season_now and key in done) or (s == season_now and done.get(key) == today):
             continue
         if time.time() - started > seconds:
             break
+        if src == "ol" and ol_blocked:
+            continue
         try:
             if src == "ol":
                 data = jget_plain(f"{OPENLIGA}/{code}/{s}")
@@ -169,16 +183,19 @@ def run_archive(files: dict, teams_by_country: dict, done: dict, season_now: int
             status = getattr(getattr(e, "response", None), "status_code", None)
             if status in (400, 404):
                 done[key] = today if s == season_now else 1
+            elif status == 429 and src == "ol":
+                ol_blocked = True
+                print(f"[hinweis] OpenLigaDB 429 bei {key}: Archiv für diesen Lauf pausiert")
             else:
                 print(f"[hinweis] Archiv {key}: {e}")
             continue
-        except ValueError as e:  # kein JSON
-            print(f"[hinweis] Archiv {key}: {e}")
+        except Exception as e:  # noqa: BLE001 - eine kaputte Datei darf den Lauf nicht abbrechen
+            print(f"[hinweis] Archiv {key}: {type(e).__name__}: {e}")
             continue
         added += add_rows(files, rows, have)
         fetched += 1
         done[key] = today if s == season_now else 1
-        time.sleep(0.1)
+        time.sleep(1.0 if src == "ol" else 0.1)
     for f in files.values():
         if f.get("g"):
             f["g"] = sorted(f["g"], key=lambda g: g[0])

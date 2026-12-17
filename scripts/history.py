@@ -192,7 +192,11 @@ def run(data: Path, write, season_now: int) -> dict:
         tp = data / slug / "teams.json"
         if tp.exists():
             names_by_country[slug] = {str(t): v["name"] for t, v in json.loads(tp.read_text()).items()}
-    arch = run_archive(files, names_by_country, done, season_now, ARCHIVE_SECONDS, lambda u: jget(u, retries=0))
+    try:
+        arch = run_archive(files, names_by_country, done, season_now, ARCHIVE_SECONDS, lambda u: jget(u, retries=0))
+    except Exception as e:  # noqa: BLE001 - Archivfehler dürfen den ESPN-Teil und das Speichern nicht verhindern
+        print(f"[hinweis] Archiv abgebrochen: {type(e).__name__}: {e}")
+        arch = {"archiveError": str(e)[:100]}
 
     def top_prev(tid: str, s: int) -> bool:
         for code, by_season in tables.items():
