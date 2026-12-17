@@ -32,7 +32,7 @@ HEADERS = {"User-Agent": "Mozilla/5.0 (private sportstats app)", "Accept": "appl
 # Merkmale: Distanz (m), Torwinkel (rad), Kopfball, direkter Freistoß, Distanz*Kopfball
 XG_W = [-1.5898, -0.0794, 1.4506, -0.374, 0.9871, -0.1098]
 XG_PENALTY = 0.76
-XG_VERSION = 2  # hochzählen, wenn sich das Modell ändert: gespeicherte Spiele werden dann neu bewertet
+XG_VERSION = 3  # hochzählen, wenn sich das Modell ändert: gespeicherte Spiele werden dann neu bewertet
 
 _session = requests.Session()
 _session.headers.update(HEADERS)
@@ -316,7 +316,28 @@ def process_summary(d: dict, match: dict) -> dict:
     return out
 
 
+def no_shot_coverage(det: dict) -> bool:
+    """True, wenn ESPN für das Spiel keine Schussdaten liefert (z. B. DFB-Pokal): Teamsummen zeigen viele
+    Schüsse, im Liveticker stehen aber nur die Tore und keine Positionen. xG wäre dann erfunden."""
+    shots = det.get("shots") or []
+    if any(s.get("x") is not None for s in shots):
+        return False
+    total = sum((det.get("stats", {}).get(side, {}).get("totalShots") or 0) for side in ("home", "away"))
+    return total >= 6 and len(shots) < total / 2
+
+
 def sum_xg(det: dict) -> None:
+    # Elfmeterschießen (ab Minute 121) zählt nicht als Schüsse und nicht für xG
+    det["shots"] = [s for s in det.get("shots") or [] if (s.get("min") or 0) <= 120]
+    if no_shot_coverage(det):
+        det["noxg"] = True
+        for side in ("home", "away"):
+            for k in ("xg", "npxg", "xgot"):
+                det.get("stats", {}).get(side, {}).pop(k, None)
+        det["shots"] = [s for s in det.get("shots") or [] if s.get("res") == "goal"]
+        det["xgv"] = XG_VERSION
+        return
+    det.pop("noxg", None)
     for side in ("home", "away"):
         sh = [s for s in det["shots"] if s["side"] == side]
         det["stats"].setdefault(side, {})["xg"] = round(sum(s["xg"] for s in sh), 2)

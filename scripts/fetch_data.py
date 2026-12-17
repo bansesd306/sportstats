@@ -390,7 +390,6 @@ SOURCES = {
     "blmatch": lambda s: blmatch.run(DATA, write),
     "fcharts": lambda s: fcharts.run(DATA, write, LEAGUES),
     "cups": lambda s: cups.run_all(DATA, write, s),
-    "dfbprobe": lambda s: cups.probe_dfb(DATA, write, s),
     "history": lambda s: history.run(DATA, write, s),
     "apifootball_probe": lambda s: apifootball.probe(s, write),
     # Understat und ClubElo sperren Server von GitHub Actions aus, deshalb nicht im Standardlauf.
