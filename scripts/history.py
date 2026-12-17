@@ -8,6 +8,7 @@ Schreibt nach public/data/hist/:
                   Die App lädt bei einem Spiel die Dateien beider Teams und baut daraus den Vorbericht.
   tables.json     Zwischenspeicher der Abschlusstabellen (für die App nicht nötig)
 
+Je Wettbewerb und Saison reicht ein Scoreboard-Abruf (alle Spiele der Saison); fertige Saisons stehen in done.json.
 Abgeschlossene Saisons werden nur einmal geholt; pro Lauf höchstens MAX_REQUESTS Abrufe, damit sich der
 erste Aufbau über mehrere Läufe verteilt. Die laufende Saison wird höchstens einmal pro Tag neu geholt.
 Für Spiele der nächsten Tage kommt zusätzlich der direkte Vergleich aus ESPNs Spielvorschau dazu
@@ -26,8 +27,8 @@ import requests
 from espn import DE_NAMES, ESPN, SITE, jget
 
 STANDINGS = "https://site.api.espn.com/apis/v2/sports/soccer"
-FIRST_SEASON = 2005
-MAX_REQUESTS = 1500
+FIRST_SEASON = 2000
+MAX_REQUESTS = 1200
 # Ligen, deren Abschlusstabellen wir für „Platz in Saison X“ brauchen (1. und 2. Liga der Top-5-Länder)
 TABLE_LEAGUES = {"ger.1": "Bundesliga", "ger.2": "2. Bundesliga", "eng.1": "Premier League", "eng.2": "Championship",
                  "esp.1": "La Liga", "esp.2": "La Liga 2", "ita.1": "Serie A", "ita.2": "Serie B",
@@ -175,46 +176,62 @@ def run(data: Path, write, season_now: int) -> dict:
         p = hdir / f"{tid}.json"
         files[tid] = json.loads(p.read_text()) if p.exists() else {}
 
-    fetched = 0
-    # Laufende Saison zuerst (höchstens einmal pro Tag), danach ältere Saisons von neu nach alt
+    # Ein Scoreboard-Abruf je Wettbewerb und Saison (alle Spiele der Saison auf einmal) statt je Team:
+    # etwa 20 Wettbewerbe x 27 Saisons = rund 540 Abrufe für die gesamte Historie.
+    dpath = hdir / "done.json"
+    done = json.loads(dpath.read_text()) if dpath.exists() else {}
+    comps = [(c, n) for c, n in TABLE_LEAGUES.items()] + [x for lst in CUPS.values() for x in lst] + EURO
+    cpath = hdir / "comps.json"
+    comp_logos = json.loads(cpath.read_text()) if cpath.exists() else {}
+    fetched = games_added = 0
     order = [season_now] + list(range(season_now - 1, FIRST_SEASON - 1, -1))
     for s in order:
-        for tid, home in league_teams.items():
-            f = files[tid]
-            done = f.setdefault("done", {})
-            jobs = [(home, str(s), None)] + [(c, f"{s}:{c}", n) for c, n in CUPS.get(home, []) + EURO]
-            for code, key, forced in jobs:
-                if s < season_now and key in done:
+        for code, cname in comps:
+            key = f"{s}:{code}"
+            if s < season_now and key in done:
+                continue
+            if s == season_now and done.get(key) == today:
+                continue
+            if budget[0] <= 0:
+                break
+            budget[0] -= 1
+            try:
+                d = jget(f"{SITE}/{code}/scoreboard?dates={s}0701-{s + 1}0630&limit=1000")
+            except requests.RequestException as e:
+                # 400/404: Wettbewerb gab es in dieser Saison nicht -> als erledigt markieren
+                if getattr(getattr(e, "response", None), "status_code", None) in (400, 404):
+                    done[key] = today if s == season_now else 1
+                else:
+                    print(f"[hinweis] Historie {code} {s}: {e}")
+                continue
+            if cname not in comp_logos:
+                logos = ((d.get("leagues") or [{}])[0]).get("logos") or []
+                dark = next((l["href"] for l in logos if "dark" in (l.get("rel") or [])), None)
+                dflt = next((l["href"] for l in logos if "default" in (l.get("rel") or [])), None) or (logos[0]["href"] if logos else None)
+                if dark or dflt:
+                    comp_logos[cname] = {"logo": dflt or dark, "logoDark": dark or dflt}
+            for ev in d.get("events", []):
+                r = parse_schedule_event(ev, cname)
+                if not r:
                     continue
-                if s == season_now and done.get(key) == today:
-                    continue
-                if budget[0] <= 0:
-                    break
-                budget[0] -= 1
-                try:
-                    d = jget(f"{SITE}/{code}/teams/{tid}/schedule?season={s}")
-                except requests.RequestException as e:
-                    # 400/404: Team spielte in dieser Saison nicht im Wettbewerb -> als erledigt markieren
-                    if getattr(getattr(e, "response", None), "status_code", None) in (400, 404) and forced:
-                        done[key] = today if s == season_now else 1
-                    else:
-                        print(f"[hinweis] Historie {tid} {code} {s}: {e}")
-                    continue
-                games = {g[6] or f"{g[0]}{g[2]}{g[3]}": g for g in f.get("g", [])}
-                names = f.setdefault("t", {})
-                for ev in d.get("events", []):
-                    r = parse_schedule_event(ev, forced)
-                    if not r:
+                row, nm = r
+                for tid in (row[2], row[3]):
+                    if tid not in files:
                         continue
-                    row, nm = r
-                    games[row[6] or f"{row[0]}{row[2]}{row[3]}"] = row
-                    names.update(nm)
-                f["g"] = sorted(games.values(), key=lambda g: g[0])
-                done[key] = today if s == season_now else 1
-                fetched += 1
-                time.sleep(0.15)
+                    f = files[tid]
+                    games = {g[6] or f"{g[0]}{g[2]}{g[3]}": g for g in f.get("g", [])}
+                    k = row[6] or f"{row[0]}{row[2]}{row[3]}"
+                    if k not in games:
+                        games_added += 1
+                    games[k] = row
+                    f["g"] = sorted(games.values(), key=lambda g: g[0])
+                    f.setdefault("t", {}).update(nm)
+            done[key] = today if s == season_now else 1
+            fetched += 1
+            time.sleep(0.15)
+    write("hist/done.json", done)
+    write("hist/comps.json", comp_logos)
 
-    budget[0] = max(budget[0], 60)  # Vorschauen der nächsten Tage haben Vorrang vor dem Historienaufbau
     # Direkter Vergleich aus der ESPN-Spielvorschau für Spiele der nächsten 8 Tage
     h2h_added = 0
     now = datetime.now(timezone.utc)
@@ -269,10 +286,11 @@ def run(data: Path, write, season_now: int) -> dict:
                                       "pts": r[2], "p": r[3], "w": r[4], "d": r[5], "l": r[6], "gf": r[7], "ga": r[8]}
         f["seasons"] = dict(sorted(seasons.items()))
         f["tid"] = tid
+        f.pop("done", None)
         f["from"] = FIRST_SEASON
         f["h2hChecked"] = {k: v for k, v in f.get("h2hChecked", {}).items() if v == today}
         write(f"hist/{tid}.json", f)
 
-    missing = sum(1 for f in files.values() for s in range(FIRST_SEASON, season_now) if str(s) not in f.get("done", {}))
-    return {"teams": len(files), "schedules": fetched, "h2hAdded": h2h_added, "seasonsMissing": missing,
+    missing = sum(1 for s in range(FIRST_SEASON, season_now) for c, _ in comps if f"{s}:{c}" not in done)
+    return {"teams": len(files), "scoreboards": fetched, "gamesAdded": games_added, "h2hAdded": h2h_added, "seasonsMissing": missing,
             "requestsLeft": budget[0]}
