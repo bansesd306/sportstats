@@ -29,6 +29,7 @@ from espn import DE_NAMES, ESPN, SITE, jget
 STANDINGS = "https://site.api.espn.com/apis/v2/sports/soccer"
 FIRST_SEASON = 2000
 MAX_REQUESTS = 1200
+MAX_SECONDS = 600  # Zeitbudget je Lauf: lieber in mehreren Läufen fertig werden als am Job-Limit (40 min) abgebrochen zu werden
 # Ligen, deren Abschlusstabellen wir für „Platz in Saison X“ brauchen (1. und 2. Liga der Top-5-Länder)
 TABLE_LEAGUES = {"ger.1": "Bundesliga", "ger.2": "2. Bundesliga", "eng.1": "Premier League", "eng.2": "Championship",
                  "esp.1": "La Liga", "esp.2": "La Liga 2", "ita.1": "Serie A", "ita.2": "Serie B",
@@ -184,6 +185,8 @@ def run(data: Path, write, season_now: int) -> dict:
     cpath = hdir / "comps.json"
     comp_logos = json.loads(cpath.read_text()) if cpath.exists() else {}
     fetched = games_added = 0
+    started = time.time()
+    slow = 0.0
     order = [season_now] + list(range(season_now - 1, FIRST_SEASON - 1, -1))
     for s in order:
         for code, cname in comps:
@@ -192,9 +195,10 @@ def run(data: Path, write, season_now: int) -> dict:
                 continue
             if s == season_now and done.get(key) == today:
                 continue
-            if budget[0] <= 0:
+            if budget[0] <= 0 or time.time() - started > MAX_SECONDS:
                 break
             budget[0] -= 1
+            t0 = time.time()
             try:
                 d = jget(f"{SITE}/{code}/scoreboard?dates={s}0701-{s + 1}0630&limit=1000")
             except requests.RequestException as e:
@@ -228,7 +232,11 @@ def run(data: Path, write, season_now: int) -> dict:
                     f.setdefault("t", {}).update(nm)
             done[key] = today if s == season_now else 1
             fetched += 1
+            slow = max(slow, time.time() - t0)
             time.sleep(0.15)
+        if time.time() - started > MAX_SECONDS:
+            break
+    print(f"[history] {fetched} Scoreboards in {time.time() - started:.0f}s, langsamster {slow:.1f}s")
     write("hist/done.json", done)
     write("hist/comps.json", comp_logos)
 
@@ -293,4 +301,4 @@ def run(data: Path, write, season_now: int) -> dict:
 
     missing = sum(1 for s in range(FIRST_SEASON, season_now) for c, _ in comps if f"{s}:{c}" not in done)
     return {"teams": len(files), "scoreboards": fetched, "gamesAdded": games_added, "h2hAdded": h2h_added, "seasonsMissing": missing,
-            "requestsLeft": budget[0]}
+            "requestsLeft": budget[0], "seconds": round(time.time() - started)}
