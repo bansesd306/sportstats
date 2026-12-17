@@ -25,11 +25,13 @@ from pathlib import Path
 import requests
 
 from espn import DE_NAMES, ESPN, SITE, jget
+from history_archive import dedupe, run_archive
 
 STANDINGS = "https://site.api.espn.com/apis/v2/sports/soccer"
 FIRST_SEASON = 2000
 MAX_REQUESTS = 2500
-MAX_SECONDS = 600  # Zeitbudget je Lauf: lieber in mehreren Läufen fertig werden als am Job-Limit (40 min) abgebrochen zu werden
+MAX_SECONDS = 600
+ARCHIVE_SECONDS = 240  # Zeitbudget für die Archivquellen (OpenLigaDB, openfootball) innerhalb eines Laufs  # Zeitbudget je Lauf: lieber in mehreren Läufen fertig werden als am Job-Limit (40 min) abgebrochen zu werden
 # Ligen, deren Abschlusstabellen wir für „Platz in Saison X“ brauchen (1. und 2. Liga der Top-5-Länder)
 TABLE_LEAGUES = {"ger.1": "Bundesliga", "ger.2": "2. Bundesliga", "eng.1": "Premier League", "eng.2": "Championship",
                  "esp.1": "La Liga", "esp.2": "La Liga 2", "ita.1": "Serie A", "ita.2": "Serie B",
@@ -184,6 +186,14 @@ def run(data: Path, write, season_now: int) -> dict:
     dpath = hdir / "done2.json"
     done = json.loads(dpath.read_text()) if dpath.exists() else {}
 
+    # Ältere Ergebnisse aus Archiven (OpenLigaDB, openfootball), bevor die langsamen ESPN-Abrufe laufen
+    names_by_country: dict[str, dict[str, str]] = {}
+    for slug in ESPN:
+        tp = data / slug / "teams.json"
+        if tp.exists():
+            names_by_country[slug] = {str(t): v["name"] for t, v in json.loads(tp.read_text()).items()}
+    arch = run_archive(files, names_by_country, done, season_now, ARCHIVE_SECONDS, lambda u: jget(u, retries=0))
+
     def top_prev(tid: str, s: int) -> bool:
         for code, by_season in tables.items():
             if code.endswith(".1"):
@@ -213,6 +223,7 @@ def run(data: Path, write, season_now: int) -> dict:
     started = time.time()
     slow = 0.0
     last_err = ""
+    per_season: dict[int, int] = {}
     order = [season_now] + list(range(season_now - 1, FIRST_SEASON - 1, -1))
     for s in order:
         for tid, home in league_teams.items():
@@ -250,6 +261,7 @@ def run(data: Path, write, season_now: int) -> dict:
                         games_added += 1
                     games[k] = row
                     names.update(nm)
+                per_season[s] = per_season.get(s, 0) + len(d.get("events", []))
                 f["g"] = sorted(games.values(), key=lambda g: g[0])
                 done[key] = today if s == season_now else 1
                 fetched += 1
@@ -257,7 +269,11 @@ def run(data: Path, write, season_now: int) -> dict:
                 time.sleep(0.1)
         if time.time() - started > MAX_SECONDS:
             break
+    print("[history] ESPN-Ereignisse je Saison: " + ", ".join(f"{k}={v}" for k, v in sorted(per_season.items())))
     print(f"[history] {fetched} Abrufe in {time.time() - started:.0f}s, +{games_added} Spiele, {errors} Fehler (zuletzt: {last_err}), langsamster {slow:.1f}s")
+    dup = dedupe(files)
+    if dup:
+        print(f"[history] {dup} doppelte Archivzeilen entfernt")
     write("hist/done2.json", done)
     write("hist/comps.json", comp_logos)
 
@@ -321,5 +337,5 @@ def run(data: Path, write, season_now: int) -> dict:
         write(f"hist/{tid}.json", f)
 
     missing = sum(1 for s in range(FIRST_SEASON, season_now) for t, c in league_teams.items() if f"{t}:{s}:{c}" not in done)
-    return {"teams": len(files), "fetched": fetched, "errors": errors, "gamesAdded": games_added, "h2hAdded": h2h_added, "seasonsMissing": missing,
+    return {"teams": len(files), "fetched": fetched, "errors": errors, **arch, "gamesAdded": games_added, "h2hAdded": h2h_added, "seasonsMissing": missing,
             "requestsLeft": budget[0], "seconds": round(time.time() - started)}
