@@ -518,7 +518,9 @@ async function vorbericht(m, h, a, colors, teams, matches, done) {
   for (const g of [...H.games, ...A.games]) if (((g[2] === m.hid && g[3] === m.aid) || (g[2] === m.aid && g[3] === m.hid)) && g[0] < cut && g[6] !== m.id) pair.set(g[6] || g[0] + g[2], g);
   const all = [...pair.values()].sort((x, y) => y[0].localeCompare(x[0]));
   const filt = S.h2hF === "liga" ? all.filter((g) => isLeague(g[1])) : S.h2hF === "heim" ? all.filter((g) => g[2] === m.hid) : all;
-  const since = H.f?.from || A.f?.from;
+  // Zeitraum, für den Daten vorliegen (früheste erfasste Partie beider Vereine), damit "seit" ehrlich bleibt
+  const firstGame = [...H.games, ...A.games].map((g) => g[0]).sort()[0];
+  const since = firstGame ? firstGame.slice(0, 4) : null;
   out += `<div class="h">Direkter Vergleich</div>
     <div class="toggle" style="margin-bottom:10px">${[["alle", "Alle Wettbewerbe"], ["liga", "Nur Liga"], ["heim", `Nur bei ${esc(hn)}`]].map(([k, l]) => `<button class="${(S.h2hF || "alle") === k ? "on" : ""}" data-h2hf="${k}">${l}</button>`).join("")}</div>`;
   if (!filt.length) {
@@ -530,7 +532,7 @@ async function vorbericht(m, h, a, colors, teams, matches, done) {
     out += `<div class="card h2h">
       <div class="h2hbig"><div>${crest(h, "lg2")}<b style="color:${colors[0]}">${w}</b><span>Siege</span></div><div><b class="dim">${d}</b><span>Remis</span></div><div>${crest(a, "lg2")}<b style="color:${colors[1]}">${l}</b><span>Siege</span></div></div>
       <div class="wdl"><i style="flex:${w || 0.001};background:${colors[0]}"></i><i style="flex:${d || 0.001};background:#56636f"></i><i style="flex:${l || 0.001};background:${colors[1]}"></i></div>
-      <div class="h2hsub"><span><b>${n}</b> Duelle${since ? ` seit ${since}` : ""}</span><span>Tore <b>${gh}:${ga}</b></span><span>Ø <b>${f1((gh + ga) / n)}</b> pro Spiel</span></div></div>`;
+      <div class="h2hsub"><span><b>${n}</b> Duelle${since ? ` · Daten ab ${since}` : ""}</span><span>Tore <b>${gh}:${ga}</b></span><span>Ø <b>${f1((gh + ga) / n)}</b> pro Spiel</span></div></div>`;
     const row = (g) => {
       const hw = g[4] > g[5], aw = g[5] > g[4], th = teams[g[2]] || { short: H.names[g[2]] || A.names[g[2]] }, ta = teams[g[3]] || { short: H.names[g[3]] || A.names[g[3]] };
       const inLg = matches.some((x) => x.id === g[6]);
@@ -1815,7 +1817,7 @@ async function vMehr() {
   return facts + lex + `<div class="h">Datenstand</div><div class="card tight list">${src || `<div class="kv muted">Noch keine Daten</div>`}</div>
     <div class="h">Woher die Daten kommen</div><div class="card small" style="line-height:1.6">Spiele, Aufstellungen, Spielstatistiken, Kader und Schüsse: ESPN.<br>Bundesliga-Laufdaten, offizielles xG und Formationen: bundesliga.com.<br>Schlagzeilen: RSS-Feeds von kicker, Sportschau, 11FREUNDE, BBC und ESPN.<br>xG, xA, xPts: eigenes Modell, trainiert auf 6.400 Schüssen aus StatsBomb Open Data.<br>Marktwerte und Fotos: Transfermarkt-Datensatz von dcaribou (Stand Juni 2026).<br>Zweikämpfe, Kopfballduelle und Tacklings: StatsHub, täglich über Claude abgerufen.<br>Zweitmeinung bei den Prognosen: football-charts.com.<br>Elo, Prognosen, Serien: eigene Berechnung.</div>
     <div class="h">Daten holen (FotMob, Sofascore)</div><a class="card tap" style="display:block" href="upload.html"><b style="color:var(--accent)">GitHub-Schlüssel für den Knopf eintragen →</b><div class="small muted" style="margin-top:4px">Einmalig, damit der Knopf die Daten selbst speichern kann.</div></a><a class="card tap" style="display:block" href="import.html"><b style="color:var(--accent)">Daten holen →</b><div class="small muted" style="margin-top:4px">Lesezeichen, mit dem du Statistikseiten selbst an Statz übergibst.</div></a>
-    <div class="h">Version</div><div class="card small">App-Stand 17.12. 03:34 UTC</div>
+    <div class="h">Version</div><div class="card small">App-Stand 17.12. 04:30 UTC</div>
     <div class="h">Als App installieren</div>${isApp() ? `<div class="card small">✓ Statz läuft als App, ohne Browser-Leiste.</div>` : `${installPrompt ? `<button class="card tap" style="width:100%;text-align:center;font-weight:800;color:var(--accent)" data-install>Statz als App installieren</button>` : ""}<div class="card small" style="line-height:1.6">Dann liegt Statz als eigenes Symbol auf dem Startbildschirm und öffnet sich ohne Chrome-Leiste.<br><b>Android:</b> in Chrome oben rechts auf ⋮ tippen, dann „App installieren“ (oder „Zum Startbildschirm hinzufügen“ → „Installieren“).<br><b>iPhone:</b> in Safari auf Teilen tippen, dann „Zum Home-Bildschirm“.</div>`}`;
 }
 
