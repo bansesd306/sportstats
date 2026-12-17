@@ -444,3 +444,30 @@ def run_all(data: Path, write, season: int) -> dict:
     if errors:
         info["fehler"] = errors
     return info
+
+
+def probe_dfb(data: Path, write, season: int) -> dict:
+    """Diagnose: welche Schussdaten liefert ESPN für den DFB-Pokal? (nur Ausgabe im Log)"""
+    from collections import Counter
+    out = {}
+    ms = json.loads((data / "dfb" / "matches.json").read_text())["matches"]
+    done = [m for m in ms if m["state"] == "post"][-3:]
+    for m in done:
+        d = espn.jget(f"{espn.SITE}/ger.dfb_pokal/summary?event={m['id']}")
+        com = d.get("commentary") or []
+        types = Counter(((c.get("play") or {}).get("type") or {}).get("text") for c in com)
+        withpos = sum(1 for c in com if (c.get("play") or {}).get("fieldPositionX") is not None)
+        print(f"[probe] {m['id']} keys={sorted(d.keys())}")
+        print(f"[probe] {m['id']} commentary={len(com)} withPos={withpos} types={dict(types)}")
+        print(f"[probe] {m['id']} keyEvents={Counter((e['type']['text']) for e in d.get('keyEvents', []))}")
+        print(f"[probe] {m['id']} shotmap={bool(d.get('shotmap') or d.get('shotsMap'))} plays={len(d.get('plays') or [])}")
+        if com:
+            print(f"[probe] {m['id']} sample={json.dumps(com[min(5, len(com)-1)])[:600]}")
+        out[m["id"]] = len(com)
+    # Vergleich: ein Champions-League-Spiel
+    u = json.loads((data / "ucl" / "matches.json").read_text())["matches"]
+    mm = [m for m in u if m["state"] == "post"][-1]
+    d = espn.jget(f"{espn.SITE}/uefa.champions/summary?event={mm['id']}")
+    com = d.get("commentary") or []
+    print(f"[probe] UCL {mm['id']} commentary={len(com)} types={dict(Counter(((c.get('play') or {}).get('type') or {}).get('text') for c in com))}")
+    return out
