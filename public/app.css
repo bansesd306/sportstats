@@ -499,3 +499,6 @@ body.busy::before { opacity: 1; animation: busy 1.1s ease-in-out infinite; }
 .lg .cl { width: 18px; height: 18px; object-fit: contain; flex: none; }
 .lg .fl { font-size: 14px; line-height: 1; }
 .lgsep { display: none; }
+
+.favbtn { flex: none; width: 44px; height: 44px; border-radius: 50%; background: #ffffff14; font-size: 26px; line-height: 1; color: var(--muted); display: grid; place-items: center; }
+.favbtn.on { color: var(--amber); background: #ffc85722; }
