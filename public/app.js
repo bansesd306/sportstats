@@ -101,6 +101,11 @@ const LL = async (lg, f) => {
       const addO = (p) => { const x = fm.players[p.id]; if (!x) return; for (const [k, src, i] of OPTA_FIELDS) if (x[src]?.[i] != null) p[k] = x[src][i]; };
       if (Array.isArray(d)) d.forEach(addO); else Object.values(d).forEach((arr) => (arr || []).forEach(addO));
     }
+    const sofa = await load(`${lg}/sofascore.json`);
+    if (sofa?.players) {
+      const addS = (p) => { const x = sofa.players[p.id]; if (!x) return; for (const [k, v] of Object.entries(x)) if (["tackles", "dribbles", "interceptions", "clearances", "blocks", "errors", "runsOut"].includes(k)) p["sf_" + k] = v; };
+      if (Array.isArray(d)) d.forEach(addS); else Object.values(d).forEach((arr) => (arr || []).forEach(addS));
+    }
     // Spielerrollen (roles.json, aus den Aufstellungen abgeleitet)
     const roles = await load(`${lg}/roles.json`);
     if (roles) {
@@ -1613,6 +1618,7 @@ const LEADER_CATS = [
   ["o_rating", "FotMob-Bewertung (Opta)"], ["o_drib", "Erfolgreiche Dribblings pro 90 (Opta)"], ["o_dribPct", "Dribbling-Erfolgsquote (Opta)"], ["o_chances", "Kreierte Chancen (Opta)"], ["o_bcc", "Großchancen kreiert (Opta)"],
   ["o_bcm", "Großchancen vergeben (Opta)"], ["o_boxT", "Ballkontakte im Strafraum pro 90 (Opta)"], ["o_accPass", "Angekommene Pässe pro 90 (Opta)"], ["o_passPct", "Passquote (Opta)"], ["o_longPct", "Quote lange Bälle (Opta)"],
   ["o_int", "Abgefangene Bälle pro 90 (Opta)"], ["o_clear", "Klärungen pro 90 (Opta)"], ["o_block", "Geblockte Schüsse pro 90 (Opta)"], ["o_possWonAtt", "Ballgewinne im letzten Drittel pro 90 (Opta)"],
+  ["sf_tackles", "Tacklings (Sofascore, gesamt)"], ["sf_dribbles", "Erfolgreiche Dribblings (Sofascore)"], ["sf_interceptions", "Abgefangene Bälle (Sofascore)"], ["sf_clearances", "Klärungen (Sofascore)"], ["sf_blocks", "Geblockte Schüsse (Sofascore)"], ["sf_errors", "Fehler vor Gegentor (Sofascore)"],
   ["sv", "Paraden (Torwart)"], ["gPrevented", "Verhinderte Gegentore (Torwart)"], ["cs", "Zu-null-Spiele (Torwart)"], ["savePct", "Paradenquote (Torwart)"], ["min", "Minuten"],
   ["sotPct", "Schussgenauigkeit"], ["conv", "Chancenverwertung"], ["xgPerShot", "xG pro Schuss"], ["headSh", "Kopfballschüsse"], ["penG", "Elfmetertore"], ["crosses", "Flanken"],
   ["o_xgot", "xGOT (Opta)"], ["o_long", "Angekommene lange Bälle pro 90 (Opta)"], ["o_penWon", "Elfmeter herausgeholt (Opta)"], ["o_penConc", "Elfmeter verursacht (Opta)"],
@@ -1817,7 +1823,7 @@ async function vMehr() {
   return facts + lex + `<div class="h">Datenstand</div><div class="card tight list">${src || `<div class="kv muted">Noch keine Daten</div>`}</div>
     <div class="h">Woher die Daten kommen</div><div class="card small" style="line-height:1.6">Spiele, Aufstellungen, Spielstatistiken, Kader und Schüsse: ESPN.<br>Bundesliga-Laufdaten, offizielles xG und Formationen: bundesliga.com.<br>Schlagzeilen: RSS-Feeds von kicker, Sportschau, 11FREUNDE, BBC und ESPN.<br>xG, xA, xPts: eigenes Modell, trainiert auf 6.400 Schüssen aus StatsBomb Open Data.<br>Marktwerte und Fotos: Transfermarkt-Datensatz von dcaribou (Stand Juni 2026).<br>Zweikämpfe, Kopfballduelle und Tacklings: StatsHub, täglich über Claude abgerufen.<br>Zweitmeinung bei den Prognosen: football-charts.com.<br>Elo, Prognosen, Serien: eigene Berechnung.</div>
     <div class="h">Daten holen (FotMob, Sofascore)</div><a class="card tap" style="display:block" href="upload.html"><b style="color:var(--accent)">GitHub-Schlüssel für den Knopf eintragen →</b><div class="small muted" style="margin-top:4px">Einmalig, damit der Knopf die Daten selbst speichern kann.</div></a><a class="card tap" style="display:block" href="import.html"><b style="color:var(--accent)">Daten holen →</b><div class="small muted" style="margin-top:4px">Lesezeichen, mit dem du Statistikseiten selbst an Statz übergibst.</div></a>
-    <div class="h">Version</div><div class="card small">App-Stand 17.12. 04:30 UTC</div>
+    <div class="h">Version</div><div class="card small">App-Stand 23.12. 16:53 UTC</div>
     <div class="h">Als App installieren</div>${isApp() ? `<div class="card small">✓ Statz läuft als App, ohne Browser-Leiste.</div>` : `${installPrompt ? `<button class="card tap" style="width:100%;text-align:center;font-weight:800;color:var(--accent)" data-install>Statz als App installieren</button>` : ""}<div class="card small" style="line-height:1.6">Dann liegt Statz als eigenes Symbol auf dem Startbildschirm und öffnet sich ohne Chrome-Leiste.<br><b>Android:</b> in Chrome oben rechts auf ⋮ tippen, dann „App installieren“ (oder „Zum Startbildschirm hinzufügen“ → „Installieren“).<br><b>iPhone:</b> in Safari auf Teilen tippen, dann „Zum Home-Bildschirm“.</div>`}`;
 }
 

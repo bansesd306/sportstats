@@ -19,6 +19,11 @@
 <main>
   <h1>Daten <b>übernehmen</b></h1>
   <div class="card" id="status">Warte auf Daten vom Statz-Knopf …</div>
+  <div class="card" id="pick">
+    <b>Klappt die Übergabe nicht?</b>
+    <p class="muted">Wähle hier die Datei aus, die dir der Knopf heruntergeladen hat (statz-fotmob-… oder statz-sofascore-…). Sie wird genauso in die App übernommen.</p>
+    <input type="file" id="file" accept=".json,application/json">
+  </div>
   <div class="card" id="setup" hidden>
     <b>Einmalig: GitHub-Schlüssel eintragen</b>
     <p class="muted">Damit diese Seite die Daten selbst in deine App speichern kann. Der Schlüssel bleibt nur hier auf deinem Handy.</p>
@@ -70,6 +75,15 @@ addEventListener("message", (e) => {
   const m = payload.slice(0, 200).match(/"src":"([a-z]+)"/);
   PATH = "inbox/" + (m ? m[1] : "fotmob") + ".json"; e.source && e.source.postMessage("statz-ok", e.origin); upload();
 });
+document.getElementById("file").onchange = async (e) => {
+  const f = e.target.files[0]; if (!f) return;
+  const t = await f.text();
+  if (!t.startsWith('{"v":')) { show('<span class="bad">Das ist keine Datei vom Statz-Knopf.</span>'); return; }
+  payload = t;
+  const m = t.slice(0, 200).match(/"src":"([a-z]+)"/);
+  PATH = "inbox/" + (m ? m[1] : "fotmob") + ".json";
+  upload();
+};
 if (window.opener) window.opener.postMessage("statz-ready", "*");
 if (!window.opener && !tok()) { setup.hidden = false; show("Hier kannst du den Schlüssel schon vorab eintragen."); }
 </script>
