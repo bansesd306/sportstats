@@ -33,7 +33,7 @@ const icon = (p) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" 
 const S = {
   lg: localStorage.getItem("lg") || "bl1",
   md: {}, tblMode: "gesamt", formN: 5, statCat: "g", statCatT: "xg", statP90: false, statMin: 300, statPos: "", statTeam: "", statKind: "uebersicht",
-  teamTab: "uebersicht", teamStatGroup: "angriff", playerP90: false, cmpWorld: false, cmpPos: "role", tblView: localStorage.getItem("tblView") === "erweitert" ? "erweitert" : "normal", matchTab: "info", picks: [], search: "", progTab: "spieltag",
+  teamTab: "uebersicht", preTab: "uebersicht", teamStatGroup: "angriff", playerP90: false, cmpWorld: false, cmpPos: "role", tblView: localStorage.getItem("tblView") === "erweitert" ? "erweitert" : "normal", matchTab: "info", picks: [], search: "", progTab: "spieltag",
 };
 const cache = {};
 const $ = (s, el = document) => el.querySelector(s);
@@ -340,8 +340,17 @@ async function vSpiel(id) {
     ${m.tie?.agg && m.leg === 2 ? `<div class="meta"><b>Gesamt ${m.hid === m.tie.a ? m.tie.agg.join(":") : m.tie.agg.slice().reverse().join(":")}</b>${m.pens ? ` · i. E. ${m.pens.join(":")}` : ""}</div>` : m.pens ? `<div class="meta"><b>i. E. ${m.pens.join(":")}</b></div>` : ""}
     <div class="meta">${isCup() ? `${esc(league().name)} · ${esc(m.round || "")}${m.tie && m.leg ? ` · ${m.leg === 1 ? "Hinspiel" : "Rückspiel"}` : ""}` : `${m.md}. Spieltag`} · ${m.timeValid === false ? "Termin offen" : dt(m.kickoff, { weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}${det?.venue ? " · " + esc(det.venue) : ""}${det?.attendance ? ` · ${int(det.attendance)} Zuschauer` : ""}</div></div>`;
 
-  if ((m.state === "pre" || !det) && isCup()) return hero + (await cupPreview(m, h, a)) + (await vorbericht(m, h, a, colors, teams, matches, false).catch(() => ""));
-  if (m.state === "pre" || !det) return hero + (await vorbericht(m, h, a, colors, teams, matches, false)) + (dm?.lineup ? await dflLineups(dm, h, a, colors, true) : "");
+  if (m.state === "pre" || !det) {
+    const sc = await vorberichtSecs(m, h, a, colors, teams, matches, false).catch(() => null);
+    const cup = isCup() ? await cupPreview(m, h, a) : "";
+    const lu = !isCup() && dm?.lineup ? await dflLineups(dm, h, a, colors, true) : "";
+    if (!sc) return hero + cup;
+    const ptabs = [["uebersicht", "Übersicht"], ...(lu ? [["aufstellung", "Aufstellungen"]] : []), ["vergleich", "Direkter Vergleich"], ["form", "Form"], ["saison", "Saison"]];
+    const pt = ptabs.some(([k]) => k === S.preTab) ? S.preTab : "uebersicht";
+    const pseg = `<div class="seg">${ptabs.map(([k, l]) => `<button class="${pt === k ? "on" : ""}" data-ptab="${k}">${l}</button>`).join("")}</div>`;
+    const pbody = pt === "aufstellung" ? lu : pt === "vergleich" ? sc.h2h : pt === "form" ? sc.form : pt === "saison" ? sc.saison : cup + sc.prog + sc.facts;
+    return hero + pseg + (pbody || `<div class="empty">Noch keine Daten.</div>`);
+  }
 
   const tabs = [["info", "Übersicht"], ["stats", "Statistiken"], ["schuesse", det.noxg ? "Schüsse" : "Schüsse & xG"], ["aufstellung", "Aufstellungen"], ["vergleich", "Direkter Vergleich"]];
   const seg = `<div class="seg">${tabs.map(([k, l]) => `<button class="${S.matchTab === k ? "on" : ""}" data-mtab="${k}">${l}</button>`).join("")}</div>`;
@@ -505,12 +514,14 @@ const compShort = (c) => COMP_SHORT[c] || c || "";
 let CLOGOS = {};
 const clogo = (name, big) => { const l = CLOGOS[name]; return l ? `<img class="cl ${big ? "big" : ""}" loading="lazy" referrerpolicy="no-referrer" src="${esc(l.logoDark || l.logo)}" alt="" title="${esc(name)}" onerror="this.remove()">` : ""; };
 const cname = (name) => `${clogo(name)}${esc(name)}`;
-async function vorbericht(m, h, a, colors, teams, matches, done) {
+async function vorbericht(m, h, a, colors, teams, matches, done) { return (await vorberichtSecs(m, h, a, colors, teams, matches, done)).all; }
+async function vorberichtSecs(m, h, a, colors, teams, matches, done) {
   const [fc, elo, der, H, A, comps] = await Promise.all([L("forecast.json"), load("elo.json"), L("derived.json"), histOf(m.hid, matches), histOf(m.aid, matches), load("hist/comps.json")]);
   CLOGOS = comps || {};
   const cut = m.kickoff.slice(0, 10);
   const hn = h.short || h.name, an = a.short || a.name;
   let out = "";
+  const sec = {};
 
   // Prognose (nur vor dem Spiel)
   if (!done) {
@@ -518,6 +529,7 @@ async function vorbericht(m, h, a, colors, teams, matches, done) {
     if (p) out += `<div class="h">Prognose</div><div class="card">${probBar(p, h, a, colors)}</div>`;
   }
 
+  sec.prog = out; out = "";
   // Direkter Vergleich
   const pair = new Map();
   for (const g of [...H.games, ...A.games]) if (((g[2] === m.hid && g[3] === m.aid) || (g[2] === m.aid && g[3] === m.hid)) && g[0] < cut && g[6] !== m.id) pair.set(g[6] || g[0] + g[2], g);
@@ -549,6 +561,7 @@ async function vorbericht(m, h, a, colors, teams, matches, done) {
       (rest.length ? fold("h2hall", `Alle ${filt.length} Duelle`, "", `<div class="list">${rest.map(row).join("")}</div>`) : "");
   }
 
+  sec.h2h = out; out = "";
   // Fakten
   const facts = h2hFacts(all, m, h, a).concat(seasonFacts(der, m, h, a));
   if (facts.length) {
@@ -562,6 +575,7 @@ async function vorbericht(m, h, a, colors, teams, matches, done) {
     out += `<div class="h">Auffällig</div><div class="card tight list facts">${grp("Allgemein", gen)}${grp("Positiv", good)}${grp("Negativ", bad)}${grp("Sonstiges", mid)}</div>`;
   }
 
+  sec.facts = out; out = "";
   // Form in allen Wettbewerben
   const formCard = (T, t, tid, c) => {
     const gs = T.games.filter((g) => g[0] < cut && g[6] !== m.id).slice(-6).reverse();
@@ -574,6 +588,7 @@ async function vorbericht(m, h, a, colors, teams, matches, done) {
   const fH = formCard(H, h, m.hid), fA = formCard(A, a, m.aid);
   if (fH || fA) out += `<div class="h">Form · alle Wettbewerbe</div>${fH}${fA}<p class="note">* nach Elfmeterschießen</p>`;
 
+  sec.form = out; out = "";
   // Saisonvergleich (Liga)
   const e = elo?.[S.lg] || [];
   const eh = e.find((x) => x.team === m.home), ea = e.find((x) => x.team === m.away);
@@ -588,7 +603,9 @@ async function vorbericht(m, h, a, colors, teams, matches, done) {
 
   // Entwicklung der letzten Jahre
   out += seasonsChart(H.f, A.f, h, a, colors);
-  return out;
+  sec.saison = out;
+  sec.all = sec.prog + sec.h2h + sec.facts + sec.form + sec.saison;
+  return sec;
 }
 
 // Fakten: [Wappen-Team oder null, Ton ("g" gut, "r" schlecht, "y" mittelmäßig, "n" ohne Wertung), Symbol, Text ohne Vereinsnamen als Satzanfang]
@@ -1823,7 +1840,7 @@ async function vMehr() {
   return facts + lex + `<div class="h">Datenstand</div><div class="card tight list">${src || `<div class="kv muted">Noch keine Daten</div>`}</div>
     <div class="h">Woher die Daten kommen</div><div class="card small" style="line-height:1.6">Spiele, Aufstellungen, Spielstatistiken, Kader und Schüsse: ESPN.<br>Bundesliga-Laufdaten, offizielles xG und Formationen: bundesliga.com.<br>Schlagzeilen: RSS-Feeds von kicker, Sportschau, 11FREUNDE, BBC und ESPN.<br>xG, xA, xPts: eigenes Modell, trainiert auf 6.400 Schüssen aus StatsBomb Open Data.<br>Marktwerte und Fotos: Transfermarkt-Datensatz von dcaribou (Stand Juni 2026).<br>Zweikämpfe, Kopfballduelle und Tacklings: StatsHub, täglich über Claude abgerufen.<br>Zweitmeinung bei den Prognosen: football-charts.com.<br>Elo, Prognosen, Serien: eigene Berechnung.</div>
     <div class="h">Daten holen (FotMob, Sofascore)</div><a class="card tap" style="display:block" href="upload.html"><b style="color:var(--accent)">GitHub-Schlüssel für den Knopf eintragen →</b><div class="small muted" style="margin-top:4px">Einmalig, damit der Knopf die Daten selbst speichern kann.</div></a><a class="card tap" style="display:block" href="import.html"><b style="color:var(--accent)">Daten holen →</b><div class="small muted" style="margin-top:4px">Lesezeichen, mit dem du Statistikseiten selbst an Statz übergibst.</div></a>
-    <div class="h">Version</div><div class="card small">App-Stand 23.12. 18:00 UTC</div>
+    <div class="h">Version</div><div class="card small">App-Stand 23.12. 19:00 UTC</div>
     <div class="h">Als App installieren</div>${isApp() ? `<div class="card small">✓ Statz läuft als App, ohne Browser-Leiste.</div>` : `${installPrompt ? `<button class="card tap" style="width:100%;text-align:center;font-weight:800;color:var(--accent)" data-install>Statz als App installieren</button>` : ""}<div class="card small" style="line-height:1.6">Dann liegt Statz als eigenes Symbol auf dem Startbildschirm und öffnet sich ohne Chrome-Leiste.<br><b>Android:</b> in Chrome oben rechts auf ⋮ tippen, dann „App installieren“ (oder „Zum Startbildschirm hinzufügen“ → „Installieren“).<br><b>iPhone:</b> in Safari auf Teilen tippen, dann „Zum Home-Bildschirm“.</div>`}`;
 }
 
@@ -2080,6 +2097,7 @@ document.addEventListener("click", (e) => {
   else if (d.rkpos) S.rkPos = d.rkpos === "true";
   else if (d.rkworld) S.rkWorld = d.rkworld === "true";
   else if (d.mtab) S.matchTab = d.mtab;
+  else if (d.ptab) S.preTab = d.ptab;
   else if (d.h2hf) S.h2hF = d.h2hf;
   else if (d.pp90) S.playerP90 = d.pp90 === "true";
   else if (d.cmpw) S.cmpWorld = d.cmpw === "true";
