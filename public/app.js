@@ -347,7 +347,7 @@ async function vSpiel(id) {
     if (!sc) return hero + cup;
     const ptabs = [["uebersicht", "Übersicht"], ...(lu ? [["aufstellung", "Aufstellungen"]] : []), ["vergleich", "Direkter Vergleich"], ["form", "Form"], ["saison", "Saison"]];
     const pt = ptabs.some(([k]) => k === S.preTab) ? S.preTab : "uebersicht";
-    const pseg = `<div class="seg">${ptabs.map(([k, l]) => `<button class="${pt === k ? "on" : ""}" data-ptab="${k}">${l}</button>`).join("")}</div>`;
+    const pseg = `<div class="seg">${ptabs.map(([k, l]) => `<button class="${pt === k ? "on" : ""}" data-vtab="${k}">${l}</button>`).join("")}</div>`;
     const pbody = pt === "aufstellung" ? lu : pt === "vergleich" ? sc.h2h : pt === "form" ? sc.form : pt === "saison" ? sc.saison : cup + sc.prog + sc.facts;
     return hero + pseg + (pbody || `<div class="empty">Noch keine Daten.</div>`);
   }
@@ -1840,7 +1840,7 @@ async function vMehr() {
   return facts + lex + `<div class="h">Datenstand</div><div class="card tight list">${src || `<div class="kv muted">Noch keine Daten</div>`}</div>
     <div class="h">Woher die Daten kommen</div><div class="card small" style="line-height:1.6">Spiele, Aufstellungen, Spielstatistiken, Kader und Schüsse: ESPN.<br>Bundesliga-Laufdaten, offizielles xG und Formationen: bundesliga.com.<br>Schlagzeilen: RSS-Feeds von kicker, Sportschau, 11FREUNDE, BBC und ESPN.<br>xG, xA, xPts: eigenes Modell, trainiert auf 6.400 Schüssen aus StatsBomb Open Data.<br>Marktwerte und Fotos: Transfermarkt-Datensatz von dcaribou (Stand Juni 2026).<br>Zweikämpfe, Kopfballduelle und Tacklings: StatsHub, täglich über Claude abgerufen.<br>Zweitmeinung bei den Prognosen: football-charts.com.<br>Elo, Prognosen, Serien: eigene Berechnung.</div>
     <div class="h">Daten holen (FotMob, Sofascore)</div><a class="card tap" style="display:block" href="upload.html"><b style="color:var(--accent)">GitHub-Schlüssel für den Knopf eintragen →</b><div class="small muted" style="margin-top:4px">Einmalig, damit der Knopf die Daten selbst speichern kann.</div></a><a class="card tap" style="display:block" href="import.html"><b style="color:var(--accent)">Daten holen →</b><div class="small muted" style="margin-top:4px">Lesezeichen, mit dem du Statistikseiten selbst an Statz übergibst.</div></a>
-    <div class="h">Version</div><div class="card small">App-Stand 23.12. 19:00 UTC</div>
+    <div class="h">Version</div><div class="card small">App-Stand 23.12. 19:15 UTC</div>
     <div class="h">Als App installieren</div>${isApp() ? `<div class="card small">✓ Statz läuft als App, ohne Browser-Leiste.</div>` : `${installPrompt ? `<button class="card tap" style="width:100%;text-align:center;font-weight:800;color:var(--accent)" data-install>Statz als App installieren</button>` : ""}<div class="card small" style="line-height:1.6">Dann liegt Statz als eigenes Symbol auf dem Startbildschirm und öffnet sich ohne Chrome-Leiste.<br><b>Android:</b> in Chrome oben rechts auf ⋮ tippen, dann „App installieren“ (oder „Zum Startbildschirm hinzufügen“ → „Installieren“).<br><b>iPhone:</b> in Safari auf Teilen tippen, dann „Zum Home-Bildschirm“.</div>`}`;
 }
 
@@ -2076,7 +2076,7 @@ function swipeFx(dir) {
 }
 /* ================================================================ Events */
 document.addEventListener("click", (e) => {
-  const t = e.target.closest("[data-rkp90],[data-rkasc],[data-rkpos],[data-rkworld],[data-cmppos],[data-statjump],[data-statjumpt],[data-newsteam],[data-go],[data-lg],[data-md],[data-tbl],[data-formn],[data-ttab],[data-tgrp],[data-mtab],[data-h2hf],[data-cuptbl],[data-pp90],[data-cmpw],[data-tview],[data-sp90],[data-skind],[data-ptab],[data-pick],[data-pickplayer],[data-clearpicks],[data-back]");
+  const t = e.target.closest("[data-vtab],[data-rkp90],[data-rkasc],[data-rkpos],[data-rkworld],[data-cmppos],[data-statjump],[data-statjumpt],[data-newsteam],[data-go],[data-lg],[data-md],[data-tbl],[data-formn],[data-ttab],[data-tgrp],[data-mtab],[data-h2hf],[data-cuptbl],[data-pp90],[data-cmpw],[data-tview],[data-sp90],[data-skind],[data-ptab],[data-pick],[data-pickplayer],[data-clearpicks],[data-back]");
   if (!t) return;
   const d = t.dataset;
   if (d.pick) { e.preventDefault(); e.stopPropagation(); const i = S.picks.indexOf(d.pick); if (i >= 0) S.picks.splice(i, 1); else S.picks = [...S.picks.slice(-1), d.pick]; return render(); }
@@ -2097,7 +2097,7 @@ document.addEventListener("click", (e) => {
   else if (d.rkpos) S.rkPos = d.rkpos === "true";
   else if (d.rkworld) S.rkWorld = d.rkworld === "true";
   else if (d.mtab) S.matchTab = d.mtab;
-  else if (d.ptab) S.preTab = d.ptab;
+  else if (d.vtab) S.preTab = d.vtab;
   else if (d.h2hf) S.h2hF = d.h2hf;
   else if (d.pp90) S.playerP90 = d.pp90 === "true";
   else if (d.cmpw) S.cmpWorld = d.cmpw === "true";
