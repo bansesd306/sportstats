@@ -227,8 +227,7 @@ details.lex p { margin: 0; padding: 0 14px 12px; font-size: 13px; line-height: 1
 body { background: radial-gradient(120% 60% at 50% -10%, #12312a 0%, transparent 55%), var(--bg); background-attachment: fixed; }
 .top { background: linear-gradient(#0b0f14f2, #0b0f14d9); }
 .brand { display: flex; align-items: center; gap: 7px; }
-.brand .logo { width: 28px; height: 28px; border-radius: 9px; background: linear-gradient(135deg, #36e2a0, #1f9e72); display: grid; place-items: center; color: #06231a; box-shadow: 0 4px 14px #36e2a044; }
-.brand .logo svg { width: 18px; height: 18px; stroke-width: 2.2; }
+.brand .logo { width: 38px; height: 38px; margin: -4px 0; filter: drop-shadow(0 0 7px #36e2a088); }
 .card { background: linear-gradient(180deg, #17202a, #131a22); border: 1px solid #ffffff0c; box-shadow: 0 1px 0 #ffffff08 inset, 0 6px 18px #00000033; }
 .h { color: #9fb0bf; }
 .h::before { content: ""; width: 3px; height: 13px; border-radius: 2px; background: var(--accent); opacity: .85; }
@@ -371,11 +370,10 @@ body { font-size: 16px; }
 /* ---------- Start-Animation ---------- */
 #splash { position: fixed; inset: 0; z-index: 999; background: var(--bg); display: grid; place-items: center; transition: opacity .5s ease; }
 #splash.out { opacity: 0; pointer-events: none; }
-#splash .sp-in { display: flex; align-items: center; gap: 12px; animation: spIn .7s cubic-bezier(.2,.8,.2,1) both; }
+#splash .sp-in { display: flex; align-items: center; gap: 6px; animation: spIn .7s cubic-bezier(.2,.8,.2,1) both; }
 #splash.out .sp-in { transform: scale(1.04); transition: transform .5s ease; }
-#splash .sp-logo { width: 54px; height: 54px; border-radius: 16px; background: linear-gradient(135deg, #36e2a0, #1f9e72); display: grid; place-items: center; color: #06231a; box-shadow: 0 8px 28px #36e2a055; animation: spPop .7s cubic-bezier(.2,.8,.2,1) both; }
-#splash .sp-logo svg { width: 34px; height: 34px; }
-#splash .sp-word { font-weight: 800; font-size: 40px; letter-spacing: -1px; color: var(--text); }
+#splash .sp-logo { width: 104px; height: 104px; flex: none; filter: drop-shadow(0 0 18px #36e2a0aa); animation: spPop .8s cubic-bezier(.2,.8,.2,1) both; }
+#splash .sp-word { font-weight: 800; font-size: 46px; letter-spacing: -1px; color: var(--text); }
 #splash .sp-word b { color: var(--accent); }
 @keyframes spIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @keyframes spPop { from { transform: scale(.7) rotate(-20deg); } to { transform: none; } }

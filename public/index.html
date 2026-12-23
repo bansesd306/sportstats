@@ -13,14 +13,15 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
-  <link rel="stylesheet" href="app.css?v=202612231653">
+  <link rel="stylesheet" href="app.css?v=202612231800">
 </head>
 <body>
-  <div id="splash" aria-hidden="true"><div class="sp-in"><span class="sp-logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7l4 3-1.5 4.5h-5L8 10z"/></svg></span><span class="sp-word">Stat<b>z</b></span></div></div>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="ball" viewBox="86 86 340 340"><clipPath id="ballc"><circle cx="256" cy="256" r="160"/></clipPath><g stroke="#36e2a0" stroke-width="19.2" stroke-linejoin="round" stroke-linecap="round"><circle cx="256" cy="256" r="160" fill="none"/><polygon points="256.0,198.4 310.8,238.2 289.9,302.6 222.1,302.6 201.2,238.2" fill="#36e2a0"/><line x1="256.0" y1="198.4" x2="256.0" y2="150.4"/><line x1="310.8" y1="238.2" x2="356.4" y2="223.4"/><line x1="289.9" y1="302.6" x2="318.1" y2="341.4"/><line x1="222.1" y1="302.6" x2="193.9" y2="341.4"/><line x1="201.2" y1="238.2" x2="155.6" y2="223.4"/></g><g clip-path="url(#ballc)" fill="#36e2a0"><polygon points="313.6,96.0 273.8,150.8 209.4,129.9 209.4,62.1 273.8,41.2"/><polygon points="426.0,261.3 361.6,240.4 361.6,172.7 426.0,151.8 465.8,206.6"/><polygon points="303.4,419.3 303.4,351.6 367.8,330.7 407.6,385.4 367.8,440.2"/><polygon points="115.4,351.6 179.8,330.7 219.6,385.4 179.8,440.2 115.4,419.3"/><polygon points="121.6,151.8 161.4,206.6 121.6,261.3 57.2,240.4 57.2,172.7"/></g></symbol></svg>
+  <div id="splash" aria-hidden="true"><div class="sp-in"><svg class="sp-logo"><use href="#ball"/></svg><span class="sp-word">Stat<b>z</b></span></div></div>
   <script>(function(){var s=document.getElementById("splash"),now=Date.now(),t0=now,k="statzSplash";try{var p=+sessionStorage.getItem(k)||0;if(now-p<1800){t0=p;s.className="cont"}else if(now-p<600000&&performance.getEntriesByType("navigation")[0].type==="reload"){s.remove();return}else sessionStorage.setItem(k,now)}catch(e){}setTimeout(function(){s.classList.add("out");setTimeout(function(){s.remove()},600)},Math.max(0,1300-(now-t0)))})();</script>
   <header class="top" id="top"></header>
   <main id="view"></main>
   <nav class="tabbar" id="tabbar"></nav>
-  <script src="app.js?v=202612231653"></script>
+  <script src="app.js?v=202612231800"></script>
 </body>
 </html>
