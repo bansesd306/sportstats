@@ -247,6 +247,8 @@ function matchCard(m, teams) {
     <div class="nm a">${red(m.reds?.[1])}<span class="${al ? "loser" : ""}">${esc(a.short || a.name)}</span></div>${tieLine}</a>`;
 }
 
+const FAV = new Set(JSON.parse(localStorage.getItem("fav") || "[]"));
+const isFav = (id) => FAV.has(`${S.lg}:${id}`);
 async function vSpiele() {
   if (isCup()) return vSpieleCup();
   const { teams, matches, curMd } = await base();
@@ -257,11 +259,14 @@ async function vSpiele() {
   S.md[S.lg] = md;
   const list = matches.filter((m) => m.md === md).sort((a, b) => a.kickoff.localeCompare(b.kickoff));
   let last = "", out = "";
+  const favs = list.filter((m) => isFav(m.hid) || isFav(m.aid));
+  if (favs.length) out += `<div class="dayhead">★ Meine Vereine</div>${favs.map((m) => matchCard(m, teams)).join("")}`;
   for (const m of list) {
     const d = m.timeValid === false && m.state === "pre" ? "Termin noch offen" : dayStr(m);
     if (d !== last) { out += `<div class="dayhead">${esc(d)}</div>`; last = d; }
     out += matchCard(m, teams);
   }
+  if (favs.length) out = out.replace(/<div class="dayhead">(?!★)/, '<div class="dayhead">Alle Spiele · ');
   const i = mds.indexOf(md);
   return `<div class="mdbar">
       <button class="arrow" data-md="${mds[Math.max(0, i - 1)]}">‹</button>
@@ -1005,8 +1010,8 @@ async function vTeam(id) {
   const sq = squads?.[id] || [];
   const totalMv = sq.reduce((s, p) => s + (p.mv || 0), 0);
   const hero = `<div class="hero" style="--c1:${t.color}66;--c2:${t.alt}22"><div class="row" style="gap:14px">${crest(t, "lg2")}<div class="grow"><div style="font-size:21px;font-weight:800;line-height:1.15">${esc(t.name)}</div>
-    <div class="muted small" style="margin-top:3px">${row.pos ? `${row.pos}. Platz · ${row.pts} Punkte` : ""}${e ? ` · Elo ${e.elo}` : ""}</div><div style="margin-top:6px">${formHtml(row.res)}</div></div></div></div>`;
-  const tabs = [["uebersicht", "Übersicht"], ["stats", "Statistiken"], ["kader", `Kader${sq.length ? " (" + sq.length + ")" : ""}`], ["spiele", "Spiele"], ["verlauf", "Serien & Verlauf"], ["verein", "Verein & Stadion"], ["news", "News"]];
+    <div class="muted small" style="margin-top:3px">${row.pos ? `${row.pos}. Platz · ${row.pts} Punkte` : ""}${e ? ` · Elo ${e.elo}` : ""}</div><div style="margin-top:6px">${formHtml(row.res)}</div></div><button class="favbtn ${isFav(id) ? "on" : ""}" data-fav="${id}" aria-label="Favorit">${isFav(id) ? "★" : "☆"}</button></div></div>`;
+  const tabs = [["uebersicht", "Übersicht"], ["profil", "Profil"], ["stats", "Statistiken"], ["kader", `Kader${sq.length ? " (" + sq.length + ")" : ""}`], ["spiele", "Spiele"], ["verlauf", "Serien & Verlauf"], ["prognose", "Prognose"], ["verein", "Verein & Stadion"], ["news", "News"]];
   const seg = `<div class="seg">${tabs.map(([k, l]) => `<button class="${S.teamTab === k ? "on" : ""}" data-ttab="${k}">${l}</button>`).join("")}</div>`;
   const mine = matches.filter((m) => m.hid === id || m.aid === id).sort((a, b) => a.kickoff.localeCompare(b.kickoff));
   let body = "";
@@ -1075,15 +1080,18 @@ async function vTeam(id) {
       ${await teamDflKpis(id, mine)}${await teamOpta(id, teams)}`;
     const zn = row.pos ? zoneOf(row.pos) : "", ZN = { "z-cl": ["Champions L.", "var(--blue)"], "z-el": ["Europa L.", "var(--orange)"], "z-ecl": ["Conference L.", "#b48cff"], "z-pl": ["Relegation", "var(--amber)"], "z-rel": ["Abstieg", "var(--red)"] }[zn];
     const cls = (v) => (v > 0 ? "pos" : v < 0 ? "neg" : "");
-    body = `<div class="kpis four big">${[["Platz", row.pos ?? "–", tblGo, ZN ? `color:${ZN[1]}` : "", ZN ? ZN[0] : "Platz"], ["Punkte", row.pts ?? "–", tblGo], ["Tordifferenz", sign(gd, 0), rkAttr("t", "gd", id), "", "Tordiff.", cls(gd)], ["xG-Differenz", xgd == null ? "–" : sign(xgd), rkAttr("t", "xgd", id), "", "xG-Diff.", cls(xgd)]]
-      .map(([l, v, a, st, lab, c]) => `<div class="kpi tap"${a}${ZN && l === "Platz" ? ` style="box-shadow:inset 0 -3px 0 ${ZN[1]}"` : ""}><b class="${c || ""}" style="${st || ""}">${v}</b><span>${lab || l}</span></div>`).join("")}</div>
-      ${ts ? teamProfile(id, all, fm, der, teams, table) : ""}
-      ${fold("team-alle", "Alle Werte", "Elo-Kurve, xG, xPts, Laufwerte und Opta-Werte mit Ligaplatz", `<div class="kpis four" style="margin-top:0">${[["Tore", `${row.gf ?? 0}:${row.ga ?? 0}`, rkAttr("t", "gf", id)], ["Elo", e?.elo ?? "–", rkAttr("te", "elo", id)]].map(([l, v, a]) => `<div class="kpi tap"${a}><b>${v}</b><span>${l}</span></div>`).join("")}</div>${allVals}`)}
-      ${next ? `<div class="h">Nächstes Spiel</div>${matchCard(next, teams)}` : ""}
+    const kpiHtml = `<div class="kpis four big">${[["Platz", row.pos ?? "–", tblGo, ZN ? `color:${ZN[1]}` : "", ZN ? ZN[0] : "Platz"], ["Punkte", row.pts ?? "–", tblGo], ["Tordifferenz", sign(gd, 0), rkAttr("t", "gd", id), "", "Tordiff.", cls(gd)], ["xG-Differenz", xgd == null ? "–" : sign(xgd), rkAttr("t", "xgd", id), "", "xG-Diff.", cls(xgd)]]
+      .map(([l, v, a, st, lab, c]) => `<div class="kpi tap"${a}${ZN && l === "Platz" ? ` style="box-shadow:inset 0 -3px 0 ${ZN[1]}"` : ""}><b class="${c || ""}" style="${st || ""}">${v}</b><span>${lab || l}</span></div>`).join("")}</div>`;
+    const profHtml = `${ts ? teamProfile(id, all, fm, der, teams, table) : ""}
+      ${fold("team-alle", "Alle Werte", "Elo-Kurve, xG, xPts, Laufwerte und Opta-Werte mit Ligaplatz", `<div class="kpis four" style="margin-top:0">${[["Tore", `${row.gf ?? 0}:${row.ga ?? 0}`, rkAttr("t", "gf", id)], ["Elo", e?.elo ?? "–", rkAttr("te", "elo", id)]].map(([l, v, a]) => `<div class="kpi tap"${a}><b>${v}</b><span>${l}</span></div>`).join("")}</div>${allVals}`)}`;
+    const matchHtml = `${next ? `<div class="h">Nächstes Spiel</div>${matchCard(next, teams)}` : ""}
       ${last.length ? `<div class="h">Letzte Spiele</div>${last.map((m) => matchCard(m, teams)).join("")}` : ""}
-      ${top.length ? `<div class="h">Top-Torschützen</div><div class="card tight list">${top.map((p) => `<a class="li tap" href="#/${S.lg}/spieler/${p.id}">${photo(p)}<span class="grow ell" style="font-weight:600">${esc(p.name)}</span><span class="small muted">xG ${f1(p.xg)}</span><b style="width:28px;text-align:right">${p.g || 0}</b></a>`).join("")}</div>` : ""}
-      ${sim ? `<div class="h">Saisonprognose</div><div class="card"><div class="kpis" style="margin:0 0 12px">${[["Meister", sim.title], ["Champions L.", sim.cl], ["Abstieg", sim.rel]].map(([l, v]) => `<div class="kpi" style="background:var(--card2)"><b>${v >= 99.95 ? "✓" : v < 0.05 ? "–" : f1(v) + "%"}</b><span>${l}</span></div>`).join("")}</div>
+      `;
+    const topHtml = `${top.length ? `<div class="h">Top-Torschützen</div><div class="card tight list">${top.map((p) => `<a class="li tap" href="#/${S.lg}/spieler/${p.id}">${photo(p)}<span class="grow ell" style="font-weight:600">${esc(p.name)}</span><span class="small muted">xG ${f1(p.xg)}</span><b style="width:28px;text-align:right">${p.g || 0}</b></a>`).join("")}</div>` : ""}`;
+    const simHtml = `${sim ? `<div class="h">Saisonprognose</div><div class="card"><div class="kpis" style="margin:0 0 12px">${[["Meister", sim.title], ["Champions L.", sim.cl], ["Abstieg", sim.rel]].map(([l, v]) => `<div class="kpi" style="background:var(--card2)"><b>${v >= 99.95 ? "✓" : v < 0.05 ? "–" : f1(v) + "%"}</b><span>${l}</span></div>`).join("")}</div>
         <div class="posdist">${sim.posDist.map((v, i) => `<div><i style="height:${Math.min(100, v * 1.5)}%"></i><span>${i + 1}</span></div>`).join("")}</div><div class="note">Wahrscheinlichkeit für jede Endplatzierung aus 10.000 simulierten Saisons</div></div>` : ""}`;
+
+    body = S.teamTab === "profil" ? profHtml : S.teamTab === "prognose" ? (simHtml.trim() || `<div class="empty">Noch keine Saisonprognose.</div>`) : kpiHtml + matchHtml + topHtml;
   }
   return hero + seg + body;
 }
@@ -1840,7 +1848,7 @@ async function vMehr() {
   return facts + lex + `<div class="h">Datenstand</div><div class="card tight list">${src || `<div class="kv muted">Noch keine Daten</div>`}</div>
     <div class="h">Woher die Daten kommen</div><div class="card small" style="line-height:1.6">Spiele, Aufstellungen, Spielstatistiken, Kader und Schüsse: ESPN.<br>Bundesliga-Laufdaten, offizielles xG und Formationen: bundesliga.com.<br>Schlagzeilen: RSS-Feeds von kicker, Sportschau, 11FREUNDE, BBC und ESPN.<br>xG, xA, xPts: eigenes Modell, trainiert auf 6.400 Schüssen aus StatsBomb Open Data.<br>Marktwerte und Fotos: Transfermarkt-Datensatz von dcaribou (Stand Juni 2026).<br>Zweikämpfe, Kopfballduelle und Tacklings: StatsHub, täglich über Claude abgerufen.<br>Zweitmeinung bei den Prognosen: football-charts.com.<br>Elo, Prognosen, Serien: eigene Berechnung.</div>
     <div class="h">Daten holen (FotMob, Sofascore)</div><a class="card tap" style="display:block" href="upload.html"><b style="color:var(--accent)">GitHub-Schlüssel für den Knopf eintragen →</b><div class="small muted" style="margin-top:4px">Einmalig, damit der Knopf die Daten selbst speichern kann.</div></a><a class="card tap" style="display:block" href="import.html"><b style="color:var(--accent)">Daten holen →</b><div class="small muted" style="margin-top:4px">Lesezeichen, mit dem du Statistikseiten selbst an Statz übergibst.</div></a>
-    <div class="h">Version</div><div class="card small">App-Stand 23.12. 19:15 UTC</div>
+    <div class="h">Version</div><div class="card small">App-Stand 23.12. 20:00 UTC</div>
     <div class="h">Als App installieren</div>${isApp() ? `<div class="card small">✓ Statz läuft als App, ohne Browser-Leiste.</div>` : `${installPrompt ? `<button class="card tap" style="width:100%;text-align:center;font-weight:800;color:var(--accent)" data-install>Statz als App installieren</button>` : ""}<div class="card small" style="line-height:1.6">Dann liegt Statz als eigenes Symbol auf dem Startbildschirm und öffnet sich ohne Chrome-Leiste.<br><b>Android:</b> in Chrome oben rechts auf ⋮ tippen, dann „App installieren“ (oder „Zum Startbildschirm hinzufügen“ → „Installieren“).<br><b>iPhone:</b> in Safari auf Teilen tippen, dann „Zum Home-Bildschirm“.</div>`}`;
 }
 
@@ -2076,7 +2084,7 @@ function swipeFx(dir) {
 }
 /* ================================================================ Events */
 document.addEventListener("click", (e) => {
-  const t = e.target.closest("[data-vtab],[data-rkp90],[data-rkasc],[data-rkpos],[data-rkworld],[data-cmppos],[data-statjump],[data-statjumpt],[data-newsteam],[data-go],[data-lg],[data-md],[data-tbl],[data-formn],[data-ttab],[data-tgrp],[data-mtab],[data-h2hf],[data-cuptbl],[data-pp90],[data-cmpw],[data-tview],[data-sp90],[data-skind],[data-ptab],[data-pick],[data-pickplayer],[data-clearpicks],[data-back]");
+  const t = e.target.closest("[data-fav],[data-vtab],[data-rkp90],[data-rkasc],[data-rkpos],[data-rkworld],[data-cmppos],[data-statjump],[data-statjumpt],[data-newsteam],[data-go],[data-lg],[data-md],[data-tbl],[data-formn],[data-ttab],[data-tgrp],[data-mtab],[data-h2hf],[data-cuptbl],[data-pp90],[data-cmpw],[data-tview],[data-sp90],[data-skind],[data-ptab],[data-pick],[data-pickplayer],[data-clearpicks],[data-back]");
   if (!t) return;
   const d = t.dataset;
   if (d.pick) { e.preventDefault(); e.stopPropagation(); const i = S.picks.indexOf(d.pick); if (i >= 0) S.picks.splice(i, 1); else S.picks = [...S.picks.slice(-1), d.pick]; return render(); }
@@ -2088,6 +2096,7 @@ document.addEventListener("click", (e) => {
   else if (d.tbl) S.tblMode = d.tbl;
   else if (d.formn) S.formN = +d.formn;
   else if (d.ttab) S.teamTab = d.ttab;
+  else if (d.fav) { const k = `${S.lg}:${d.fav}`; FAV.has(k) ? FAV.delete(k) : FAV.add(k); localStorage.setItem("fav", JSON.stringify([...FAV])); }
   else if (d.newsteam !== undefined) S.newsTeam = d.newsteam;
   else if (d.statjump) { S.statKind = "spieler"; S.statCat = d.statjump; S.statPos = ""; S.statTeam = ""; scrollTo(0, 0); }
   else if (d.statjumpt) { S.statKind = "teams"; S.statCatT = d.statjumpt; scrollTo(0, 0); }
